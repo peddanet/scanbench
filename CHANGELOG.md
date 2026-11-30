@@ -13,6 +13,11 @@ All notable changes are documented here. The format follows
   `Archive n/N` and ends with one line `done:`, `skipped:` or `failed:` with
   its duration, and the run ends with
   `Result: … done, … applied before, … skipped, … failed - mm:ss total`.
+- CONTRIBUTING: transitions between the branches, one owner per feature
+  branch, rebase instead of merge, `--force-with-lease` only on the own
+  feature branch, no foxtrot merges (dev-conventions v24).
+- `scanbench publish` sets "Require linear history" explicitly off; ci.md
+  names the merge methods (merge commits only).
 
 ## [1.0.0] - 2026-11-30
 

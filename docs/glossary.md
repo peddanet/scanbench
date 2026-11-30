@@ -52,7 +52,7 @@ line clients `lp`, `lpstat`, `lpoptions`.
 
 **dev-conventions bundle** -- the shared scripts, templates and rules of all
 command-line tools of the author (repository `peddanet/dev-conventions`, one
-tag per version); scanbench follows v23. Its files are copied byte for byte
+tag per version); scanbench follows v24. Its files are copied byte for byte
 and listed in `tools/bundle.sha256`.
 
 **Deny list (privacy gate)** -- local file of terms (names, host names,
