@@ -36,10 +36,14 @@ for _variable, _folder in (("XDG_CONFIG_HOME", "home/.config"),
     os.environ[_variable] = str(SANDBOX / _folder)
 (SANDBOX / "runtime").chmod(0o700)          # required by Qt for a runtime dir
 
-# Make tests/fakes.py importable as "fakes" and tools/privacy_scan.py as
-# "privacy_scan".
+# Make tests/fakes.py importable as "fakes" and the modules in tools/
+# (privacy_scan, and the plugins below) by their names.
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(1, str(Path(__file__).resolve().parent.parent / "tools"))
+
+# Test progress in the look of the dev-conventions bundle; tests of unchanged
+# bundle files skipped (tools/bundle.sha256, CHECK_BUNDLE_TESTS=1 runs them).
+pytest_plugins = ["pytest_progress", "bundle_tests"]
 # Tests must not see the maintainer's own installation settings.
 for _variable in ("SCANBENCH_HOME", "SCANBENCH_CLONE", "SCANBENCH_PRIVACY_DENY",
                   "SCANBENCH_PRIVACY_ALLOW", "SCANBENCH_BIN"):

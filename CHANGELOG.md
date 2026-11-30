@@ -10,9 +10,17 @@ All notable changes are documented here. The format follows
 
 - Quality gate `[1] shell`: ShellCheck checks `install.sh`, `tools/*.sh` and
   the pre-push hook, locally and in CI.
-- `tools/check.sh` checks each tree in full only once: a tree that passed all
-  gates with the same Python and packages runs only `privacy` and `shell`
-  again (`CHECK_FULL=1` forces a full run; CI always runs in full).
+- `tools/check.sh` runs each gate once per tree: a gate that passed for the
+  same tree, Python and packages is skipped next time, so a stopped run
+  continues at the first gate not passed; `privacy` and `shell` always run
+  (`CHECK_FULL=1` runs all; CI and `--only` never skip).
+- Tests run in parallel (pytest-xdist) on `TEST_WORKERS` workers: `free`
+  (default), `all`, a number or `ask`; answers can be given in advance in
+  `release.conf` (sample `examples/release.conf.sample`).
+- Shared tools of dev-conventions v23, byte for byte: `tools/output.sh`,
+  `tools/answers.sh`, `tools/same-code.sh`, `tools/review.sh`,
+  `tools/release.sh`, `tools/pytest_progress.py`, `tools/bundle_tests.py`;
+  their tests are skipped while `tools/bundle.sha256` matches.
 - `examples/` with samples of every local file: settings, a preset, the
   privacy deny and allow lists; tests keep them in step with the code.
 - CONTRIBUTING: table "Local files of a developer" with the copy commands for
@@ -31,6 +39,10 @@ All notable changes are documented here. The format follows
   old `deny.txt` is still read, with a hint to rename it.
 - `tools/check.sh` activates the project's `.venv` itself if no venv is
   active.
+- `tools/check.sh` follows the dev-conventions v23 template: one console
+  look for all scripts (stages `▶ [n/7]`, result lines, progress bar of the
+  tests, result block). The update dialog reads the new stage lines.
+- Line length 120 for pycodestyle and pylint (was 100).
 - Tests are isolated from the desktop and the user's data: temporary `HOME`,
   XDG folders and runtime directory, a non-existent `WAYLAND_DISPLAY`, no
   `DISPLAY` or session bus; every wait for a child process is bounded.

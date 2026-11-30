@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QMenu, QWidget
 from pytestqt.qtbot import QtBot
 
@@ -95,14 +96,29 @@ class Answers:
 
 
 def idle(qtbot: QtBot, runner: TaskRunner) -> None:
-    """Wait until all background jobs are done (twice: jobs may start jobs).
+    """Wait until all background jobs and their result callbacks are done.
+
+    The end of a job reaches the GUI thread as queued calls: first the
+    runner forgets the job, then the result callback runs. Under load the
+    runner can already be idle while the worker thread has not yet queued the
+    callback. So after every idle moment the test waits until the worker
+    threads have ended (then every call is queued) and delivers the queued
+    calls; a callback may start the next job, then the wait starts again.
 
     Args:
         qtbot: pytest-qt helper.
         runner: The runner.
+
+    Raises:
+        AssertionError: Jobs keep starting new jobs, or a worker never ends.
     """
-    for _ in range(2):
+    for _ in range(20):
         qtbot.waitUntil(lambda: not runner.busy(), timeout=60000)
+        assert runner.wait(60000), "worker threads did not end"
+        QCoreApplication.processEvents()
+        if not runner.busy():
+            return
+    raise AssertionError("background jobs keep starting new jobs")
 
 
 def context(qtbot: QtBot, scanner: FakeScanner, answers: Answers) -> TabContext:

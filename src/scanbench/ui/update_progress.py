@@ -4,8 +4,12 @@ import re
 from dataclasses import dataclass
 
 _STEP = re.compile(r"^-- \[(\d+)\] (.+?)\s*$")
-_GATE = re.compile(r"^-- \[(\d)\] (\w+)\s.*\s(PASS|FAIL|skipped)\b")
+_GATE_STAGE = re.compile(r"^▶ \[(\d+)/(\d+)\] \w+")
+"""Stage line of tools/check.sh (bundle look): ``▶ [3/7] format  pycodestyle``."""
+_GATE_RESULT = re.compile(r"^\s+[✔✘–] (PASS|FAIL|SKIP)\b")
+"""Result line of a gate: ``✔ PASS``, ``✘ FAIL`` or ``– SKIP``."""
 _PENDING = re.compile(r"^\s*pending: (.+)$")
+_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
 STEPS_PER_RELEASE = 5
 """Steps per archive: apply, gates, pull request into main, tag, back-merge."""
@@ -31,6 +35,7 @@ class UpdateProgress:
     title: str = "starting"
     gates: int = 0
     started: float = 0.0
+    _gate: int = 0
 
     def feed(self, line: str) -> bool:
         """Read one output line.
@@ -41,15 +46,19 @@ class UpdateProgress:
         Returns:
             True if the state changed.
         """
-        if (gate := _GATE.match(line)) is not None:
-            self.gates = int(gate[1]) + 1
+        line = _COLOUR.sub("", line)
+        if (stage := _GATE_STAGE.match(line)) is not None:
+            self._gate = int(stage[1])
+            return False
+        if _GATE_RESULT.match(line) is not None and self._gate:
+            self.gates = self._gate
             return True
         if (pending := _PENDING.match(line)) is not None:
             count = 0 if pending[1].strip() == "none" else len(pending[1].split(","))
             self.total = 2 + STEPS_PER_RELEASE * count
             return True
         if (step := _STEP.match(line)) is not None:
-            self.step, self.title, self.gates = int(step[1]), step[2], 0
+            self.step, self.title, self.gates, self._gate = int(step[1]), step[2], 0, 0
             self.total = max(self.total, self.step)
             return True
         return False
