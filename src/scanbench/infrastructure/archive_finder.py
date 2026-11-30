@@ -19,7 +19,7 @@ class ArchiveFinder:
         Args:
             folder: Usually ``~/Downloads``.
         """
-        self._folder = folder
+        self.folder = folder
 
     def _files(self) -> list[Path]:
         """Return the candidate files, oldest first.
@@ -27,9 +27,9 @@ class ArchiveFinder:
         Returns:
             Files named ``scanbench-*.tar.gz``, by modification time.
         """
-        if not self._folder.is_dir():
+        if not self.folder.is_dir():
             return []
-        found = [p for p in self._folder.glob("scanbench-*.tar.gz") if p.is_file()]
+        found = [p for p in self.folder.glob("scanbench-*.tar.gz") if p.is_file()]
         return sorted(found, key=lambda p: (p.stat().st_mtime, p.name))
 
     def _archives(self) -> list[PatchArchive]:

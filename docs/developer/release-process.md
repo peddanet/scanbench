@@ -75,6 +75,7 @@ dev-conventions (chapter "Update command"; reference
 | guards | `fast_forward(base)`, `base_tree` and `blob` before; `tree` and `blob` after; an existing branch stops |
 | release | `ReleaseScript.run`: `tools/release.sh <part> -m <message> --yes`, or `--merge-only --yes`; `--resume` and `--abandon` are passed on |
 | tidy download folder | `ArchiveFinder.file_away`: used archives, older copies and installed 0.3 archives go to `<release dir>/releases`; an existing name is kept as `<name>.~N~` (like `mv --backup=numbered`) |
+| output (work in units, v24) | numbered list before the work, `Archive n/N` before each archive, one line `done:` / `skipped:` / `failed:` with the duration after it, `Result: … done, … applied before, … skipped, … failed - mm:ss total` at the end (`UnitResults`) |
 | parallel runs | prevented by an exclusive lock on `~/.local/state/scanbench/update.lock` |
 | network | reading `git` calls are retried 5 times, 10 s apart |
 

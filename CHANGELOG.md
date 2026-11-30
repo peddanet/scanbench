@@ -6,6 +6,14 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `scanbench update` reports in units (dev-conventions v24, rule 12): the
+  archives are listed numbered before work starts, each one is announced as
+  `Archive n/N` and ends with one line `done:`, `skipped:` or `failed:` with
+  its duration, and the run ends with
+  `Result: … done, … applied before, … skipped, … failed - mm:ss total`.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added
