@@ -136,7 +136,7 @@ bar shows the version; **scanbench > About scanbench** shows it as well.
 | `scanbench devices [--test]` | scanners with sources, modes, resolutions; `--test` adds SANE's virtual scanner |
 | `scanbench printers` | CUPS printers, the default printer, driver options |
 | `scanbench install-desktop` / `uninstall-desktop` | add or remove the launcher entry |
-| `scanbench update` | maintainer: turn delivered patch archives into releases ([section 8.3](#83-maintainer-release-delivered-patches)) |
+| `scanbench update` | install a newer release; maintainer: then apply and release delivered patch archives ([section 8](#8-updating)) |
 | `scanbench publish` | maintainer: first publication on GitHub |
 | `scanbench --version` | print the version |
 
@@ -440,11 +440,21 @@ lpoptions -p QUEUE -l
 ### 8.1 Install a newer release
 
 ~~~bash
+scanbench update
+~~~
+
+Normal user. Step 1 of the update compares the installed release with the
+newest tag `vX.Y.Z` of the repository (`git ls-remote`, no download) and
+installs a newer one with `install.sh` of the clone. Without a clone it names
+the command instead; the same works by hand:
+
+~~~bash
 bash ~/Projects/scanbench/install.sh
 ~~~
 
-Normal user. Each release goes into its own `venvs/X.Y.Z`; the link `venv` is
-switched in one atomic step. The active and the previous release are kept.
+Each release goes into its own `venvs/X.Y.Z`; the link `venv` is switched in
+one atomic step. The active and the previous release are kept. An
+unreachable repository only skips step 1.
 
 ### 8.2 A running window switches by itself
 
@@ -466,41 +476,46 @@ A window started from a git clone (source checkout) never switches.
 
 ### 8.3 Maintainer: release delivered patches
 
-Archives `scanbench-X.Y.Z-patch-N.tar.gz` in `~/Downloads` become releases with
-`scanbench update` in a terminal, or from the window with **scanbench >
-Update ...**, which runs `scanbench update --yes` and shows its output in a
-log window with a progress bar (`Step 3 of 7: 0.2.6: quality gates (local) -
-4 of 7 gates (2:15)`). Per version, ascending: branch `hotfix/X.Y.Z`
-from `main`, `git am`, all seven gates locally, pull request into `main`
-(CI 1/3), tag `vX.Y.Z` (CI 2/3: Python matrix and release check), pull request
-back into `develop` (CI 3/3); finally the newest version is installed and the
-archives are moved to `<installation>/releases`. A failed run can be started
-again; it continues where it stopped.
+Step 2 of `scanbench update` needs the clone (`~/Projects/scanbench`, or
+`--clone DIR`) with `tools/release.sh`. It takes the patch archives
+`scanbench-feature-<name>.tar.gz` and `scanbench-hotfix-<name>.tar.gz` from
+`~/Downloads`, oldest first. Each archive holds the patches and `patch.info`
+(branch, base branch, expected trees, release part, message). For each one the
+update asks once, e.g.
 
-**Duration:** the local gates take about one minute per version; most of the
-time is spent waiting for the three GitHub Actions runs of each version
-(typically 8 to 10 minutes per version in total). Three waiting versions
-therefore take about half an hour. While a CI run is awaited, the log shows
-its line, e.g. `CI 1/3: pull request into main -> https://github.com/…`; the
-link opens the run in the browser. (Up to 0.3.0 these step lines only
-appeared at the end, after the output of the gates, so the dialog looked idle;
-fixed in 0.3.1.)
+~~~text
+feature/update-two-step apply and publish as minor? [y/N]
+~~~
+
+and after `y`: checks that the base branch equals `origin` and has the tree
+the patches were built on, creates the branch, applies the patches
+(`git am`), checks the resulting tree and hands over to
+`tools/release.sh <part> -m "<message>" --yes` (`release=none`:
+`tools/release.sh --merge-only --yes`). The release script runs the gates, the
+pull request checks on GitHub, the release, the same-code check and the
+installation ([CONTRIBUTING](../../CONTRIBUTING.md#integrating-and-releasing-toolsreleasesh)).
+**scanbench > Update ...** runs `scanbench update --yes` and shows its output
+in a log window with a progress bar.
 
 | Situation | What the update does by itself |
 |---|---|
-| several files for one version | from 0.2.5 on, deliveries are numbered: `scanbench-X.Y.Z-patch-N.tar.gz`; the highest N wins, then the most recently saved browser copy (`… (1).tar.gz`); older names without N count as N = 0 |
-| a corrected delivery after a failed run | the local branch `hotfix/X.Y.Z` of the older delivery is discarded and rebuilt (the update remembers the SHA-256 of the applied archive); if that branch is already on GitHub, the update stops with instructions instead |
-| several versions waiting | all are listed in the order they are applied, e.g. `1. 0.2.7  scanbench-0.2.7-patch-1.tar.gz  (built on 0.2.6)`; the question `Apply all up to 0.2.8? [Enter = all, or the version to stop at]` applies every listed version up to the one you name |
-| a version missing in between | from 0.3.0 on, each archive names the version it was built on (file `BASE`). Before changing anything the update checks the chain and stops with e.g. `0.2.8 is built on 0.2.7, which is neither released nor in the download folder; download scanbench-0.2.7-patch-*.tar.gz …`. Version numbers may skip: what counts is the named base, not the number before |
-| old files in `~/Downloads` | at every run, archives of released versions and older deliveries or copies are moved to `<installation>/releases`; nothing is deleted, each move is printed |
+| several archives | applied oldest first; archives with `release=none` one after the other; the run ends after the first archive that releases, because the next one is built on its result (run the update again) |
+| an archive applied before (by hand or by an earlier run) | its result tree is already on `origin`: no question, no check, it is moved and listed as `applied before` |
+| browser copies (`… (1).tar.gz`) | the newest copy is used, older ones are moved away |
+| a check fails | the update stops with `STOP: …` before anything is pushed; a branch it created for patches that do not apply is removed again |
+| `tools/release.sh` fails | the archive stays in `~/Downloads`; after a cause outside the code (network, GitHub) continue with `scanbench update --resume`, otherwise undo the local release with `scanbench update --abandon`, fix and run again |
+| archives `scanbench-X.Y.Z-patch-N.tar.gz` of scanbench 0.3 | of an installed version: moved away; of a newer version: refused (old format) |
+| used and old files | moved to `<installation>/releases`; a file of the same name there is kept as `<name>.~1~`; nothing is deleted, each move is printed |
 
 | Option | Meaning |
 |---|---|
-| `--yes` | apply all pending archives without asking |
-| `--upto X.Y.Z` | apply only up to this version |
+| `-y`, `--yes` | apply every archive without asking |
+| `--list` | only show the installed and the newest release and the archives |
+| `--resume` / `--abandon` | continue / undo an interrupted release (`tools/release.sh --resume` / `--abandon`); `--resume` then continues the update |
 | `--clone DIR` | git clone (default `$SCANBENCH_CLONE` or `~/Projects/scanbench`) |
 | `--downloads DIR` | folder with the archives (default `~/Downloads`) |
 
+`SCANBENCH_REPO` replaces the repository URL of step 1 (as in `install.sh`).
 `scanbench publish` does the first publication once. Normal user for both:
 `git` and `gh` act with your GitHub login. Details:
 [release process](../developer/release-process.md), [CI](../developer/ci.md).

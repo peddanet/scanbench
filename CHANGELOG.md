@@ -71,11 +71,25 @@ All notable changes are documented here. The format follows
   `layout-move.log`) and removes emptied folders. Installed releases are not
   moved.
 - The update lock moved to `~/.local/state/scanbench/update.lock`.
+- `scanbench update` works in the two steps of dev-conventions v24: step 1
+  installs a newer release of the repository (`git ls-remote`); step 2
+  applies the archives `scanbench-feature-<name>.tar.gz` /
+  `scanbench-hotfix-<name>.tar.gz` (with `patch.info`) oldest first, asks
+  once per archive, guards base and result trees, and hands over to
+  `tools/release.sh` (`--merge-only` for `release=none`). An archive applied
+  before is filed away without a question; used and old downloads move to
+  the releases folder, an existing name is kept as `<name>.~N~`. New options
+  `--list`, `--resume`, `--abandon`; `-y` short for `--yes`.
+- `tools/make_patch_archive.py` builds archives of the new format.
 
 ### Removed
 
 - `tools/gate_summary.py` and the job summary in CI (`check.sh` has no
   `--json` output any more).
+- The update flow of 0.3: versioned archives `scanbench-X.Y.Z-patch-N.tar.gz`
+  with `BASE`, one hotfix and three CI runs per delivery, the option
+  `--upto`. Such archives are no longer applied (refused, or moved away when
+  their version is installed).
 
 ### Fixed
 
