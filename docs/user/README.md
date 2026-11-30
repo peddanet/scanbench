@@ -74,21 +74,34 @@ A specific release: `bash install.sh v0.2.1`.
 
 ### 2.3 Where the installation goes
 
+scanbench follows the
+[XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/):
+each kind of file goes to the base folder of its category, then to a
+`scanbench` folder there (section 3 lists every file). The base folders come
+from the variables `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME` and
+`XDG_CACHE_HOME`; unset (the normal case) they are `~/.config`,
+`~/.local/state`, `~/.local/share` and `~/.cache`.
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `SCANBENCH_HOME` | `~/.local/share/scanbench` | root of the installation; if set, configuration, logs and cache move below it too |
 | `SCANBENCH_BIN` | `~/.local/bin` | directory of the `scanbench` launcher link |
 
-Everything in one folder below `~/scripts`:
+Each release gets its own venv, `~/.local/share/scanbench/venvs/X.Y.Z`; the
+link `venv` names the active one. A running scanbench keeps its own files
+while a newer release is installed next to it; the active and the previous
+release are kept.
 
-~~~bash
-export SCANBENCH_HOME=~/scripts/scanbench.d SCANBENCH_BIN=~/scripts
-bash install.sh
-~~~
-
-Put the `export` line into `~/.profile` as well. The launcher entry in the
-application menu carries both values itself, because programs started from
-the menu do not necessarily see `~/.profile`.
+**Older installations:** releases up to 0.3.x could keep everything in one
+folder (`SCANBENCH_HOME`, e.g. `~/scripts/scanbench.d`). This variable is no
+longer used. On its first start a new release moves settings, logs,
+sessions, patch archives, privacy lists and the update lock from such a
+folder (and from `~/.local/share/scanbench/config` and `logs`, written by
+older menu entries) into the XDG folders. It never overwrites a file, reports
+every move on the terminal and in
+`~/.local/state/scanbench/logs/layout-move.log`, and removes folders it
+emptied. Installed releases (`venvs/`) are not moved - install the release
+again with `install.sh`, then delete the old folder; the cache is not moved
+either (it is rebuilt).
 
 ### 2.4 Launcher entry
 
@@ -106,9 +119,10 @@ rm -r ~/.local/share/scanbench
 rm ~/.local/bin/scanbench
 ~~~
 
-Normal user, everything is in your home directory. Adjust the paths if you
-set `SCANBENCH_HOME` or `SCANBENCH_BIN`. Settings in `~/.config/scanbench`
-stay unless you delete them too.
+Normal user, everything is in your home directory. Adjust the last path if
+you set `SCANBENCH_BIN`. Settings in `~/.config/scanbench`, logs in
+`~/.local/state/scanbench` and the cache in `~/.cache/scanbench` stay unless
+you delete them too.
 
 ## 3. Starting, commands and files
 
@@ -122,21 +136,26 @@ bar shows the version; **scanbench > About scanbench** shows it as well.
 | `scanbench devices [--test]` | scanners with sources, modes, resolutions; `--test` adds SANE's virtual scanner |
 | `scanbench printers` | CUPS printers, the default printer, driver options |
 | `scanbench install-desktop` / `uninstall-desktop` | add or remove the launcher entry |
-| `scanbench update` | maintainer: turn delivered patch archives into releases ([section 8.3](#83-maintainer-release-delivered-patches)) |
+| `scanbench update` | install a newer release; maintainer: then apply and release delivered patch archives ([section 8](#8-updating)) |
 | `scanbench publish` | maintainer: first publication on GitHub |
 | `scanbench --version` | print the version |
 
 All commands run as normal user.
 
-| Content | Default | With `SCANBENCH_HOME` |
+| Content | Location (XDG default) | Category |
 |---|---|---|
-| Settings (album folder) | `~/.config/scanbench` | `$SCANBENCH_HOME/config` |
-| Logs: `scanbench.log` (start, end, every status text, errors with traceback; rotated at 1 MB, 5 files) and `crash.log` (call stacks after a hard crash) | `~/.local/state/scanbench/logs` | `$SCANBENCH_HOME/logs` |
-| Sessions and the handover to a new release | `~/.local/share/scanbench/sessions` | `$SCANBENCH_HOME/sessions` |
-| Raw scans of the running session, deleted on exit | `~/.cache/scanbench/session-*` | `$SCANBENCH_HOME/cache/session-*` |
-| Scanners and their options from the last run (`devices.json`; may be deleted, it is rebuilt) | `~/.cache/scanbench` | `$SCANBENCH_HOME/cache` |
-| Installed releases | `~/.local/share/scanbench/venvs/X.Y.Z`, active one linked as `venv` | `$SCANBENCH_HOME/venvs/X.Y.Z` |
-| Applied patch archives | `~/.local/share/scanbench/releases` | `$SCANBENCH_HOME/releases` |
+| Settings and presets | `~/.config/scanbench` | configuration |
+| Logs: `scanbench.log` (start, end, every status text, errors with traceback; rotated at 1 MB, 5 files), `crash.log` (call stacks after a hard crash), `layout-move.log` (moves from an older installation) | `~/.local/state/scanbench/logs` | state |
+| Lock against two updates at the same time | `~/.local/state/scanbench/update.lock` | state |
+| Saved document projects (`documents/<name>/`) and the handover to a new release | `~/.local/share/scanbench/sessions` | data |
+| Installed releases | `~/.local/share/scanbench/venvs/X.Y.Z`, active one linked as `venv` | data |
+| Applied patch archives | `~/.local/share/scanbench/releases` | data |
+| Raw scans of the running session, deleted on exit | `~/.cache/scanbench/session-*` | cache |
+| Scanners and their options from the last run (`devices.json`; may be deleted, it is rebuilt) | `~/.cache/scanbench` | cache |
+
+Back up `~/.config/scanbench`, `~/.local/state/scanbench` and
+`~/.local/share/scanbench` without `venvs/` (install releases again with
+`install.sh`); the cache needs no backup.
 
 ## 4. Choosing the scanner
 
@@ -187,8 +206,23 @@ SCANBENCH_TEST_DEVICE=1 scanbench
 | reorder | **Move up / Move down** |
 | remove | **Delete page** or right-click > Delete page |
 | start over | **Start new document** |
+| keep the raw pages for later | **Save project ...**: a name; the pages are kept unchanged with order and rotation |
+| continue later | **Open project ...**: choose a saved project; it replaces the current pages (asks first if they are not saved) |
 
 Rotations are applied when saving, so editing never degrades the scan.
+
+**Projects:** saving a project is optional. It keeps the raw scans as the
+scanner delivered them, with order, rotation and resolution, in
+`~/.local/share/scanbench/sessions/documents/<name>/`; saving under the same
+name again replaces it after a question. Names may contain letters (also
+umlauts), digits, spaces, `-` and `_`; `/` becomes `-`. After **Save PDF ...**
+scanbench asks whether to start a new document; "No" keeps the pages.
+
+**Two-sided with the feeder (Feeder, both sides):** the Canon PIXMA feeder
+delivers every back side upside down. scanbench turns the back sides by 180°
+at once (setting **Back sides** in the section *Feeder*; "as scanned" turns
+nothing). The turn is a normal page rotation: the thumbnails show it, and a
+single page can be turned back by hand.
 
 **Two-sided without a duplex feeder (manual duplex):** scan the stack, turn it
 over without re-sorting, scan again, then **Merge fronts + backs**. The runs
@@ -421,11 +455,21 @@ lpoptions -p QUEUE -l
 ### 8.1 Install a newer release
 
 ~~~bash
+scanbench update
+~~~
+
+Normal user. Step 1 of the update compares the installed release with the
+newest tag `vX.Y.Z` of the repository (`git ls-remote`, no download) and
+installs a newer one with `install.sh` of the clone. Without a clone it names
+the command instead; the same works by hand:
+
+~~~bash
 bash ~/Projects/scanbench/install.sh
 ~~~
 
-Normal user. Each release goes into its own `venvs/X.Y.Z`; the link `venv` is
-switched in one atomic step. The active and the previous release are kept.
+Each release goes into its own `venvs/X.Y.Z`; the link `venv` is switched in
+one atomic step. The active and the previous release are kept. An
+unreachable repository only skips step 1.
 
 ### 8.2 A running window switches by itself
 
@@ -447,41 +491,46 @@ A window started from a git clone (source checkout) never switches.
 
 ### 8.3 Maintainer: release delivered patches
 
-Archives `scanbench-X.Y.Z-patch-N.tar.gz` in `~/Downloads` become releases with
-`scanbench update` in a terminal, or from the window with **scanbench >
-Update ...**, which runs `scanbench update --yes` and shows its output in a
-log window with a progress bar (`Step 3 of 7: 0.2.6: quality gates (local) -
-4 of 6 gates (2:15)`). Per version, ascending: branch `hotfix/X.Y.Z`
-from `main`, `git am`, all six gates locally, pull request into `main`
-(CI 1/3), tag `vX.Y.Z` (CI 2/3: Python matrix and release check), pull request
-back into `develop` (CI 3/3); finally the newest version is installed and the
-archives are moved to `<installation>/releases`. A failed run can be started
-again; it continues where it stopped.
+Step 2 of `scanbench update` needs the clone (`~/Projects/scanbench`, or
+`--clone DIR`) with `tools/release.sh`. It takes the patch archives
+`scanbench-feature-<name>.tar.gz` and `scanbench-hotfix-<name>.tar.gz` from
+`~/Downloads`, oldest first. Each archive holds the patches and `patch.info`
+(branch, base branch, expected trees, release part, message). For each one the
+update asks once, e.g.
 
-**Duration:** the local gates take about one minute per version; most of the
-time is spent waiting for the three GitHub Actions runs of each version
-(typically 8 to 10 minutes per version in total). Three waiting versions
-therefore take about half an hour. While a CI run is awaited, the log shows
-its line, e.g. `CI 1/3: pull request into main -> https://github.com/…`; the
-link opens the run in the browser. (Up to 0.3.0 these step lines only
-appeared at the end, after the output of the gates, so the dialog looked idle;
-fixed in 0.3.1.)
+~~~text
+feature/update-two-step apply and publish as minor? [y/N]
+~~~
+
+and after `y`: checks that the base branch equals `origin` and has the tree
+the patches were built on, creates the branch, applies the patches
+(`git am`), checks the resulting tree and hands over to
+`tools/release.sh <part> -m "<message>" --yes` (`release=none`:
+`tools/release.sh --merge-only --yes`). The release script runs the gates, the
+pull request checks on GitHub, the release, the same-code check and the
+installation ([CONTRIBUTING](../../CONTRIBUTING.md#integrating-and-releasing-toolsreleasesh)).
+**scanbench > Update ...** runs `scanbench update --yes` and shows its output
+in a log window with a progress bar.
 
 | Situation | What the update does by itself |
 |---|---|
-| several files for one version | from 0.2.5 on, deliveries are numbered: `scanbench-X.Y.Z-patch-N.tar.gz`; the highest N wins, then the most recently saved browser copy (`… (1).tar.gz`); older names without N count as N = 0 |
-| a corrected delivery after a failed run | the local branch `hotfix/X.Y.Z` of the older delivery is discarded and rebuilt (the update remembers the SHA-256 of the applied archive); if that branch is already on GitHub, the update stops with instructions instead |
-| several versions waiting | all are listed in the order they are applied, e.g. `1. 0.2.7  scanbench-0.2.7-patch-1.tar.gz  (built on 0.2.6)`; the question `Apply all up to 0.2.8? [Enter = all, or the version to stop at]` applies every listed version up to the one you name |
-| a version missing in between | from 0.3.0 on, each archive names the version it was built on (file `BASE`). Before changing anything the update checks the chain and stops with e.g. `0.2.8 is built on 0.2.7, which is neither released nor in the download folder; download scanbench-0.2.7-patch-*.tar.gz …`. Version numbers may skip: what counts is the named base, not the number before |
-| old files in `~/Downloads` | at every run, archives of released versions and older deliveries or copies are moved to `<installation>/releases`; nothing is deleted, each move is printed |
+| several archives | applied oldest first; archives with `release=none` one after the other; the run ends after the first archive that releases, because the next one is built on its result (run the update again) |
+| an archive applied before (by hand or by an earlier run) | its result tree is already on `origin`: no question, no check, it is moved and listed as `applied before` |
+| browser copies (`… (1).tar.gz`) | the newest copy is used, older ones are moved away |
+| a check fails | the update stops with `STOP: …` before anything is pushed; a branch it created for patches that do not apply is removed again |
+| `tools/release.sh` fails | the archive stays in `~/Downloads`; after a cause outside the code (network, GitHub) continue with `scanbench update --resume`, otherwise undo the local release with `scanbench update --abandon`, fix and run again |
+| archives `scanbench-X.Y.Z-patch-N.tar.gz` of scanbench 0.3 | of an installed version: moved away; of a newer version: refused (old format) |
+| used and old files | moved to `<installation>/releases`; a file of the same name there is kept as `<name>.~1~`; nothing is deleted, each move is printed |
 
 | Option | Meaning |
 |---|---|
-| `--yes` | apply all pending archives without asking |
-| `--upto X.Y.Z` | apply only up to this version |
+| `-y`, `--yes` | apply every archive without asking |
+| `--list` | only show the installed and the newest release and the archives |
+| `--resume` / `--abandon` | continue / undo an interrupted release (`tools/release.sh --resume` / `--abandon`); `--resume` then continues the update |
 | `--clone DIR` | git clone (default `$SCANBENCH_CLONE` or `~/Projects/scanbench`) |
 | `--downloads DIR` | folder with the archives (default `~/Downloads`) |
 
+`SCANBENCH_REPO` replaces the repository URL of step 1 (as in `install.sh`).
 `scanbench publish` does the first publication once. Normal user for both:
 `git` and `gh` act with your GitHub login. Details:
 [release process](../developer/release-process.md), [CI](../developer/ci.md).
@@ -498,11 +547,11 @@ It shows version, directories and every external program with its location
 or the package to install.
 
 **After a crash or an error**, send the end of the logs (normal user, reads
-only; without `SCANBENCH_HOME` the folder is `~/.local/state/scanbench/logs`):
+only):
 
 ~~~bash
-tail -n 80 "${SCANBENCH_HOME:-$HOME/.local/state/scanbench}/logs/scanbench.log"
-tail -n 80 "${SCANBENCH_HOME:-$HOME/.local/state/scanbench}/logs/crash.log"
+tail -n 80 "${XDG_STATE_HOME:-$HOME/.local/state}/scanbench/logs/scanbench.log"
+tail -n 80 "${XDG_STATE_HOME:-$HOME/.local/state}/scanbench/logs/crash.log"
 ~~~
 
 | Problem | Check |
@@ -550,8 +599,8 @@ Files (normal user; editable by hand, format [TOML](https://toml.io/en/v1.0.0)):
 
 | File | Content |
 |---|---|
-| `~/.config/scanbench/settings.toml` (with `SCANBENCH_HOME`: `$SCANBENCH_HOME/config/settings.toml`) | your defaults |
-| `…/config/presets/<tab>-<name>.toml` | one preset each |
+| `~/.config/scanbench/settings.toml` | your defaults |
+| `~/.config/scanbench/presets/<tab>-<name>.toml` | one preset each |
 
 ~~~toml
 schema = 1
@@ -580,6 +629,7 @@ All options (generated from the program, `tools/settings_table.py`):
 | documents | Resolution | Basic | as offered by the scanner (dpi) | 300 dpi | `documents.resolution` | Dots per inch. 300 dpi is enough for text; doubling it quadruples pixels, memory and scan time. |
 | documents | Paper | Basic | A4 / A5 / A6 / Letter | A4 | `documents.paper` | Scanned area. The flatbed is at most 215.9 mm wide. |
 | documents | PDF size | Basic | Original (lossless) / Screen (72 dpi) / E-book (150 dpi) / Printer (300 dpi) / Prepress (300 dpi, best) | E-book (150 dpi) | `documents.pdf_size` | Reduction of the saved PDF with Ghostscript, always from the lossless pages. E-book is small and readable; Original keeps every pixel. |
+| documents | Back sides | Feeder | turn 180 degrees / as scanned | turn 180 degrees | `documents.duplex_backs` | Turn of every back side when the feeder scans both sides. The Canon PIXMA feeder delivers the back sides upside down; 180 degrees turns them upright. Each page can still be turned by hand. |
 | documents | Paper white | Output | on / off | on | `documents.paper_white` | Make the paper of each page pure white: the grey or cream tone of the scanned paper disappears, prints show no frame at the margin and use less ink. Very faint pencil lines may get lighter. |
 | photos | Colour | Basic | Color / Gray / Black and white (as offered by the scanner) | Color | `photos.colour` | Colour or grey for the photos. |
 | photos | Resolution | Basic | as offered by the scanner (dpi) | 600 dpi | `photos.resolution` | Dots per inch of the photo scan. 600 dpi keeps the detail of paper prints; 1200 dpi quadruples size and time, mostly without gain. |

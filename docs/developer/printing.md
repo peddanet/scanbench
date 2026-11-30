@@ -13,7 +13,7 @@ Back to: [Developer documentation](README.md) · [Architecture](architecture.md)
 | `infrastructure/cups_client.py` | `CupsClient` | the CUPS command line clients (Adapter) |
 | `ui/print_dialog.py` | `PrintDialog` | printer, copies, fit to page |
 | `ui/option_form.py` | `OptionForm`, `fill_choices` | one combo box per driver option (label as text, keyword as item data); photo sizes after a separator; reports changed options |
-| `ui/dialogs.py` | `Dialogs`, `print_asker` | modal questions, replaceable in tests |
+| `ui/dialogs.py` | `Dialogs`, `print_asker`, `confirm`, `choose` | modal questions (file, folder, name, printer, yes/no, list), replaceable in tests |
 
 ## Calls
 

@@ -147,6 +147,11 @@ DEFINITIONS = (
                       "Reduction of the saved PDF with Ghostscript, always from the "
                       "lossless pages. E-book is small and readable; Original keeps every "
                       "pixel.", tuple((q.label, q.name) for q in PdfQuality)),
+    SettingDefinition("documents.duplex_backs", "Back sides", "Feeder", 2,
+                      "Turn of every back side when the feeder scans both sides. The Canon "
+                      "PIXMA feeder delivers the back sides upside down; 180 degrees turns "
+                      "them upright. Each page can still be turned by hand.",
+                      (("turn 180 degrees", 2), ("as scanned", 0))),
     SettingDefinition("documents.paper_white", "Paper white", "Output", True,
                       "Make the paper of each page pure white: the grey or cream tone of "
                       "the scanned paper disappears, prints show no frame at the margin and "

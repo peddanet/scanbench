@@ -16,8 +16,9 @@ workflows are in the [release process](release-process.md).
 | `wiring.py` | -- | composition of the release workflows (`release_context`) |
 | `domain/tool_requirement.py` | `ToolRequirement` | an external program and its importance |
 | `application/doctor.py` | `Doctor` | diagnosis report of version, directories, programs |
-| `infrastructure/app_paths.py` | `AppPaths` | XDG layout or single root `SCANBENCH_HOME`; clone and download folder |
-| `infrastructure/release_layout.py` | `ReleaseLayout` | `venvs/X.Y.Z`, `venv` link, launcher, archive store, lock file |
+| `infrastructure/app_paths.py` | `AppPaths` | XDG layout (config, state with logs and update lock, cache, data); clone and download folder |
+| `infrastructure/legacy_layout.py` | `LegacyLayout` | one-time move of files of the old single-root layout (`SCANBENCH_HOME`) at program start |
+| `infrastructure/release_layout.py` | `ReleaseLayout` | `venvs/X.Y.Z`, `venv` link, launcher, archive store |
 | `infrastructure/version_info.py` | `VersionInfo` | version text with source-checkout marker |
 | `infrastructure/tool_probe.py` | `ToolProbe` | find programs on `PATH` (injectable lookup) |
 | `infrastructure/desktop_installer.py` | `DesktopInstaller` | write and remove desktop file and icon |
@@ -25,30 +26,33 @@ workflows are in the [release process](release-process.md).
 | `ui/main_window.py` | `MainWindow` | tabs, menu, busy state, safe release switching |
 | `ui/update_dialog.py` | `UpdateDialog` | runs `scanbench update --yes`, shows the output live |
 | `ui/release_watcher.py` | `ReleaseWatcher` | polls the `venv` link, signals newer releases |
-| `resources/` | -- | desktop file template, SVG icon (package data) |
+| `resources/` | -- | desktop file template (package data) |
+| `data/` | -- | program icon `scanbench.svg` (package data); installed as `<APP_ID>.svg` |
 
 ## Release workflows (update, publish)
 
 | Module | Class | Responsibility |
 |---|---|---|
 | `domain/version.py` | `Version` | `MAJOR.MINOR.PATCH`, ordering, tag |
-| `domain/patch_archive.py` | `PatchArchive` | recognise `scanbench-X.Y.Z-patch[(n)].tar.gz` |
+| `domain/patch_archive.py` | `PatchArchive`, `LegacyArchive` | recognise `scanbench-<kind>-<name>[ (n)].tar.gz` and the versioned archives of 0.3 |
+| `domain/patch_info.py` | `PatchInfo`, `BlobGuard` | the keys of `patch.info` |
 | `domain/command_result.py` | `CommandResult` | exit status and output of a command |
 | `domain/update_error.py` | `UpdateError` | a workflow step failed |
-| `application/progress.py` | `Progress` | numbered stages, CI run table (Observer of the workflow) |
+| `application/progress.py` | `Progress` | numbered stages, CI run table if there were runs (Observer of the workflow) |
 | `application/release_context.py` | `ReleaseContext` | the collaborators of a workflow |
-| `application/hotfix_release.py` | `HotfixRelease` | one archive through hotfix branch, PRs, tag, back-merge |
-| `application/update_service.py` | `UpdateService` | lock, pending archives in order, install, archive store |
+| `application/update_service.py` | `UpdateService`, `UpdateOptions`, `UpdateTools` | lock; step 1 newer release; step 2 archives: applied before, question, guards, `git am`, `tools/release.sh`, releases folder |
 | `application/first_publication.py` | `FirstPublication` | create repository, settings, protection, first tag |
 | `infrastructure/shell.py` | `Shell` | argument-list commands, retries for reading calls, live output |
-| `infrastructure/git_repo.py` | `GitRepo` | branches, patches, pushes, tags (Adapter) |
-| `infrastructure/git_refs.py` | `GitRefs` | branch exists locally or on `origin`; values in the clone's git configuration |
-| `infrastructure/git_versions.py` | `GitVersions` | release tags on the remote, version lines on refs |
-| `infrastructure/github_cli.py` | `GitHubCli` | pull requests, CI runs, repository settings through `gh` (Adapter) |
+| `infrastructure/git_repo.py` | `GitRepo` | branches, fast-forward, patches, pushes, tags (Adapter) |
+| `infrastructure/git_work_tree.py` | `GitWorkTree` | `origin` URL, clean working tree, `git am --abort`, tree and blob hashes, tree in a history |
+| `infrastructure/git_refs.py` | `GitRefs` | branch exists locally |
+| `infrastructure/git_versions.py` | `GitVersions` | newest release tag of a remote or URL, checked-out version line |
+| `infrastructure/github_cli.py` | `GitHubCli` | CI runs and repository settings of the first publication through `gh` (Adapter) |
+| `infrastructure/release_script.py` | `ReleaseScript` | runs `tools/release.sh` of the clone with live output |
 | `infrastructure/dev_environment.py` | `DevEnvironment` | development venv of the clone, gates |
 | `infrastructure/release_installer.py` | `ReleaseInstaller` | run `install.sh`, read the active release |
 | `ui/update_dialog.py`, `ui/update_progress.py` | `UpdateDialog`, `UpdateProgress` | runs `scanbench update --yes` as child process (with `PYTHONUNBUFFERED=1`), shows its output and a progress bar read from the `-- [n]` step lines, the `pending:` line and the gate lines |
-| `infrastructure/archive_finder.py` | `ArchiveFinder` | newest delivery per version, pending and obsolete archives, SHA-256 |
+| `infrastructure/archive_finder.py` | `ArchiveFinder` | pending, stale and refused archives, unpack with `patch.info`, move into the releases folder |
 | `infrastructure/update_lock.py` | `UpdateLock` | exclusive `flock` against parallel updates |
 
 Output order: `cli.main` switches `stdout` to line buffering
@@ -72,11 +76,13 @@ sequenceDiagram
   U->>W: menu Update ...
   W->>D: open, start child process
   D->>C: scanbench update --yes
-  loop each pending archive, ascending
-    C->>G: hotfix branch, git am, gates, PR main (CI 1/3), merge
-    C->>G: tag vX.Y.Z (CI 2/3), back-merge into develop (CI 3/3)
+  C->>G: step 1: git ls-remote, newest tag
+  C->>I: newer: install it into venvs/X.Y.Z, switch link venv
+  loop each archive, oldest first, until the first release
+    C->>G: applied before? else guards, branch, git am, guards
+    C->>G: tools/release.sh: gates, pull request checks, release, same-code
+    G->>I: tools/release.sh installs the new tag
   end
-  C->>I: install newest tag into venvs/X.Y.Z, switch link venv
   C-->>D: exit status 0, summary
   D-->>W: succeeded
   W->>W: idle? then restart into the new release
@@ -115,5 +121,5 @@ before it starts the new process; if the start fails, the handover is
 removed again. `GuiApplication.show` takes a waiting handover over
 (`SessionHandover.take`) and passes it to `Workbench.restore`. A broken
 `handover.json` is discarded. The directory is
-`AppPaths.sessions_dir / "handover"`: `$SCANBENCH_HOME/sessions/handover`
-or `~/.local/share/scanbench/sessions/handover`.
+`AppPaths.sessions_dir / "handover"`, i.e.
+`~/.local/share/scanbench/sessions/handover`.

@@ -5,6 +5,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from scanbench.application.document_projects import DocumentProjects
 from scanbench.application.document_session import DocumentSession
 from scanbench.application.photo_session import PhotoSession
 from scanbench.application.session_handover import Handover
@@ -114,7 +115,8 @@ def build_workbench(paths: AppPaths, include_test: bool | None = None) -> Workbe
     context = TabContext(devices, runner, cups, Dialogs(print_asker(cups)), ProgressPanel(),
                          hub)
     documents = DocumentTab(
-        context, DocumentSession(scanner, store, PdfWriter(shell), work_dir / "documents"))
+        context, DocumentSession(scanner, store, PdfWriter(shell), work_dir / "documents"),
+        DocumentProjects(paths.sessions_dir / "documents"))
     photos = PhotoTab(
         context, PhotoSession(scanner, PhotoDetector(), store, work_dir / "photos"))
     return Workbench(runner, devices, documents, photos, context.progress, work, problems)

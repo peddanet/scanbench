@@ -11,10 +11,8 @@ from fakes import FakeShell, failed, ok
 import scanbench
 from scanbench import cli as cli_module
 from scanbench.application.first_publication import FirstPublication
-from scanbench.application.update_service import UpdateService
+from scanbench.application.update_service import UpdateOptions, UpdateService
 from scanbench.cli import Cli
-from scanbench.domain.patch_archive import PatchArchive
-from scanbench.domain.version import Version
 from scanbench.infrastructure.app_paths import AppPaths
 from scanbench.infrastructure.version_info import VersionInfo
 
@@ -59,8 +57,13 @@ class Recorder:
 
         Returns:
             The answer.
+
+        Raises:
+            EOFError: When no answer is left, like ``input`` at the end of its input.
         """
         self.lines.append(question)
+        if not self.answers:
+            raise EOFError
         return self.answers.pop(0)
 
 
@@ -114,7 +117,7 @@ def test_desktop_entry_points_into_the_venv(tmp_path: Path) -> None:
     Args:
         tmp_path: Temporary directory of the test.
     """
-    _cli(tmp_path, Recorder()).run(["install-desktop"])  # SCANBENCH_HOME unset in tests
+    _cli(tmp_path, Recorder()).run(["install-desktop"])  # SCANBENCH_BIN unset in tests
     desktop = next((tmp_path / ".local/share/applications").glob("*.desktop"))
     assert f"Exec={Path(sys.prefix) / 'bin' / 'scanbench'}\n" in desktop.read_text(encoding="utf-8")
 
@@ -171,40 +174,44 @@ def test_update_and_publish_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert cli.run(["publish", "--repo", "o/r"]) == 4
 
 
-def _pending(*versions: str) -> list[PatchArchive]:
-    """Create archives for the chooser tests.
-
-    Args:
-        *versions: Version texts.
-
-    Returns:
-        The archives.
-    """
-    return [PatchArchive(Version.parse(v), Path(f"scanbench-{v}-patch.tar.gz"), 0)
-            for v in versions]
-
-
-def test_chooser(tmp_path: Path) -> None:
-    """--yes takes all, --upto limits, otherwise the user is asked.
+def test_update_options_and_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The update options reach the service; only y or j confirms; --resume excludes --yes.
 
     Args:
         tmp_path: Temporary directory of the test.
+        monkeypatch: Replaces the workflow run.
     """
+    seen: list[UpdateOptions] = []
+
+    def record(service: UpdateService) -> int:
+        """Remember the options of the service.
+
+        Args:
+            service: The service.
+
+        Returns:
+            0.
+        """
+        seen.append(service._options)  # pylint: disable=protected-access
+        return 0
+
+    monkeypatch.setattr(UpdateService, "run", record)
     rec = Recorder()
     cli = _cli(tmp_path, rec)
-    pending = _pending("0.1.1", "0.1.2", "0.1.3")
-    choose = cli._choose  # pylint: disable=protected-access
-    parse = cli.parser().parse_args
-    assert len(choose(parse(["update", "--yes"]))(pending)) == 3
-    assert len(choose(parse(["update", "--upto", "0.1.2"]))(pending)) == 2
-    rec.answers = ["0.1.1", ""]
-    assert len(choose(parse(["update"]))(pending)) == 1
-    assert len(choose(parse(["update"]))(pending)) == 3
-    assert rec.lines[-1] == "Apply all up to 0.1.3? [Enter = all, or the version to stop at]: "
+    for argv in (["update", "--list"], ["update", "--resume"], ["update", "--abandon"], ["update", "-y"]):
+        assert cli.run(argv) == 0
+    assert seen == [UpdateOptions(list_only=True), UpdateOptions(release_state="--resume"),
+                    UpdateOptions(release_state="--abandon"), UpdateOptions(yes=True)]
+    with pytest.raises(SystemExit):
+        cli.parser().parse_args(["update", "--yes", "--resume"])
+    rec.answers = ["j", "Y", "n", ""]
+    answers = [cli._confirm("feature/x apply? [y/N] ") for _ in range(5)]  # pylint: disable=protected-access
+    assert answers == [True, True, False, False, False]
+    assert rec.lines[-1] == "feature/x apply? [y/N] "
 
 
 def test_install_desktop_exec_and_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """--exec, SCANBENCH_HOME and SCANBENCH_BIN end up in the Exec key.
+    """--exec and SCANBENCH_BIN end up in the Exec key; SCANBENCH_HOME does not.
 
     Args:
         tmp_path: Temporary directory of the test.
@@ -215,8 +222,7 @@ def test_install_desktop_exec_and_home(tmp_path: Path, monkeypatch: pytest.Monke
     _cli(tmp_path, Recorder()).run(["install-desktop", "--exec", "/opt/sb.d/venv/bin/scanbench"])
     desktop = next((tmp_path / ".local/share/applications").glob("*.desktop"))
     text = desktop.read_text(encoding="utf-8")
-    assert ("Exec=env SCANBENCH_BIN=/opt/bin SCANBENCH_HOME=/opt/sb.d "
-            "/opt/sb.d/venv/bin/scanbench\n") in text
+    assert "Exec=env SCANBENCH_BIN=/opt/bin /opt/sb.d/venv/bin/scanbench\n" in text
 
 
 def _scanning_cli(tmp_path: Path, rec: Recorder, shell: FakeShell) -> Cli:
@@ -281,5 +287,5 @@ def test_line_buffered_keeps_the_order_in_a_pipe() -> None:
             "print('-- [2] step')")
     env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
-                          env=env, check=True)
+                          env=env, check=True, timeout=60)
     assert done.stdout.splitlines() == ["-- [1] step", "== gate", "-- [2] step"]

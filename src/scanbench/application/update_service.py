@@ -1,136 +1,304 @@
-"""Use case ``scanbench update``: apply all pending patch archives and install."""
+"""Use case ``scanbench update``: newer release first, then delivered patch archives.
 
-import shutil
+Two steps, as in dev-conventions (chapter "Update command"):
+
+1. Everyone: compare the installed release with the newest tag ``vX.Y.Z``
+   of the repository (``git ls-remote``) and install a newer one.
+2. Developer (needs the clone): for each archive in the download folder,
+   oldest first, one question; then guard the base, ``git am`` on a new
+   branch, guard the result and hand over to ``tools/release.sh``. The run
+   ends after the first archive that releases, because the next one is built
+   on its result.
+"""
+
+import tempfile
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from pathlib import Path
 
-from scanbench.application.hotfix_release import HotfixRelease
 from scanbench.application.release_context import ReleaseContext
 from scanbench.domain.patch_archive import PatchArchive
+from scanbench.domain.patch_info import PatchInfo
 from scanbench.domain.update_error import UpdateError
 from scanbench.domain.version import Version
 from scanbench.infrastructure.archive_finder import ArchiveFinder
+from scanbench.infrastructure.release_script import ReleaseScript
 
-Chooser = Callable[[list[PatchArchive]], list[PatchArchive]]
-"""Selects which pending archives to apply (interactive prompt or all)."""
+DEFAULT_URL = "https://github.com/peddanet/scanbench.git"
+"""Repository of the releases when there is no clone (as in ``install.sh``)."""
+
+Confirm = Callable[[str], bool]
+"""Asks a yes/no question and returns the answer."""
+
+
+@dataclass(frozen=True)
+class UpdateOptions:
+    """What the user asked for.
+
+    Attributes:
+        yes: Apply every archive without a question.
+        list_only: Only show the state, change nothing.
+        release_state: ``--resume`` or ``--abandon`` for an interrupted release, else empty.
+    """
+
+    yes: bool = False
+    list_only: bool = False
+    release_state: str = ""
+
+
+@dataclass(frozen=True)
+class UpdateTools:
+    """Collaborators of the update besides the release context.
+
+    Attributes:
+        finder: Finder of archives in the download folder.
+        script: ``tools/release.sh`` of the clone.
+        confirm: The question per archive.
+        lock: Lock held for the whole update.
+        own_version: Version of the running program (fallback for the installed one).
+        repo_url: Repository URL that replaces the clone's ``origin`` (``SCANBENCH_REPO``,
+            as in ``install.sh``); empty for none.
+    """
+
+    finder: ArchiveFinder
+    script: ReleaseScript
+    confirm: Confirm
+    lock: AbstractContextManager[object]
+    own_version: Version
+    repo_url: str = ""
 
 
 class UpdateService:
-    """Find pending archives, release them one by one, install the newest.
+    """Run the two steps and print a result, also on failure."""
 
-    Versions are applied strictly in ascending order, because every patch is
-    based on the release before it. Two updates must not run in parallel;
-    the lock enforces that.
-    """
-
-    def __init__(self, ctx: ReleaseContext, finder: ArchiveFinder, choose: Chooser,
-                 lock: AbstractContextManager[object]) -> None:
+    def __init__(self, ctx: ReleaseContext, tools: UpdateTools, options: UpdateOptions) -> None:
         """Store the collaborators.
 
         Args:
             ctx: Shared release collaborators.
-            finder: Finder of archives in the download folder.
-            choose: Selection of the archives to apply.
-            lock: Lock held for the whole update.
+            tools: Finder, release script, question, lock and own version.
+            options: Command line options.
         """
         self._ctx = ctx
-        self._finder = finder
-        self._choose = choose
-        self._lock = lock
+        self._tools = tools
+        self._options = options
+        self._in_release = False
+        self.applied: list[str] = []
+        self.applied_before: list[str] = []
 
-    def _released(self) -> Version | None:
-        """Check the clone and return the newest released version.
+    @property
+    def _clone(self) -> bool:
+        """Whether the maintainer's clone with the release script is there.
 
         Returns:
-            The newest tag on GitHub, or None.
+            True if step 2 is possible.
+        """
+        return self._ctx.git.is_clone() and self._tools.script.exists()
+
+    def _step1(self) -> Version:
+        """Install a newer release of the repository if there is one.
+
+        Returns:
+            The installed release afterwards.
+        """
+        ctx, progress = self._ctx, self._ctx.progress
+        url = self._tools.repo_url or (ctx.git.work.remote_url() if ctx.git.is_clone() else "") or DEFAULT_URL
+        progress.step("newer release?")
+        installed = ctx.installer.active_version() or self._tools.own_version
+        progress.info(f"installed release: {installed}   (repository: {url})")
+        try:
+            newest = ctx.versions.released_version(url)
+        except UpdateError:
+            progress.info("newest release:    unknown (repository not reachable) - step 1 skipped")
+            return installed
+        if newest is None or newest <= installed:
+            progress.info(f"newest release:    {newest or 'unknown'} - nothing to install")
+            return installed
+        progress.info(f"newest release:    {newest} - newer")
+        if self._options.list_only:
+            return installed
+        if not ctx.git.is_clone():
+            progress.info(f"install it with: bash install.sh {newest.tag} (install.sh of the repository)")
+            return installed
+        progress.step(f"install {newest.tag}")
+        ctx.installer.install(newest)
+        progress.info("running scanbench windows switch at their next idle moment")
+        return newest
+
+    def _show(self, pending: list[PatchArchive], installed: Version) -> None:
+        """List pending, stale and refused downloads.
+
+        Args:
+            pending: Archives to apply, oldest first.
+            installed: Installed release.
+        """
+        progress, finder = self._ctx.progress, self._tools.finder
+        # the summary line is read by the progress bar of the update dialog
+        progress.info("pending: " + (", ".join(a.branch for a in pending) or "none"))
+        for archive in pending:
+            progress.info(f"  pending  {archive.branch:<36} {archive.path.name}")
+        for path in finder.stale(installed):
+            progress.info(f"  stale    {path.name}")
+        for path in finder.refused(installed):
+            progress.info(f"  refused  {path.name} (format of scanbench 0.3 - apply it with that release)")
+
+    def _file_away(self, path: Path, name: str | None = None) -> None:
+        """Move a download into the releases folder.
+
+        Args:
+            path: The download.
+            name: Name in the releases folder; default its own.
+        """
+        target = ArchiveFinder.file_away(path, self._ctx.paths.release.archive_store, name)
+        self._ctx.progress.info(f"moved {path.name} -> {target}")
+
+    def _guard_base(self, info: PatchInfo) -> None:
+        """Stop unless the base branch is exactly the state the patches were built on.
+
+        Args:
+            info: The archive's information.
 
         Raises:
-            UpdateError: If the clone or its remote is missing.
+            UpdateError: If the base or a guarded file differs.
         """
         git = self._ctx.git
-        if not git.is_clone():
-            raise UpdateError(f"no git clone at {git.root}; set SCANBENCH_CLONE or --clone")
-        if not git.has_remote():
-            raise UpdateError("the clone has no remote 'origin'; run 'scanbench publish' first")
-        self._ctx.progress.step("read release state from GitHub")
-        git.fetch()
-        released = self._ctx.versions.released_version()
-        self._ctx.progress.info(f"released: {released or 'nothing'}; "
-                                f"active here: {self._ctx.installer.active_version() or 'none'}")
-        return released
+        git.fast_forward(info.base)
+        if info.base_tree and git.work.tree(info.base) != info.base_tree:
+            raise UpdateError(f"STOP: {info.base} differs from the base of the patch (tree {info.base_tree})")
+        for guard in info.blobs:
+            if git.work.blob(info.base, guard.path) != guard.before:
+                raise UpdateError(f"STOP: {guard.path} on {info.base} differs from the base of the patch")
+        if git.refs.has_branch(info.branch):
+            raise UpdateError(f"STOP: branch {info.branch} exists already - delete it: "
+                              f"git branch -D {info.branch}")
 
-    def _install(self, target: Version | None) -> None:
-        """Install the target release unless it is already active.
-
-        Args:
-            target: Newest released version.
-        """
-        ctx = self._ctx
-        if target is None or ctx.installer.active_version() == target:
-            return
-        ctx.progress.step(f"install {target.tag} into a new venv and switch to it")
-        ctx.installer.install(target)
-        ctx.progress.info("running scanbench windows switch at their next idle moment")
-
-    def _store(self, archives: list[PatchArchive]) -> None:
-        """Move archives out of the download folder into the archive store.
+    def _apply(self, info: PatchInfo, patches: list[Path]) -> None:
+        """Create the branch, apply the patches and check the result.
 
         Args:
-            archives: Applied or no longer needed archives.
-        """
-        store = self._ctx.paths.release.archive_store
-        store.mkdir(parents=True, exist_ok=True)
-        for archive in archives:
-            if archive.path.exists():
-                shutil.move(str(archive.path), str(store / archive.path.name))
-                self._ctx.progress.info(f"archived {archive.path.name} -> {store}")
-
-    def _list(self, pending: list[PatchArchive]) -> None:
-        """Show the pending archives in the order they will be applied.
-
-        Args:
-            pending: Pending archives, ascending.
-        """
-        progress = self._ctx.progress
-        # the summary line is read by the progress bar of the update dialog
-        progress.info("pending: " + (", ".join(str(a.version) for a in pending) or "none"))
-        if not pending:
-            return
-        progress.info("applied in this order:")
-        for number, archive in enumerate(pending, 1):
-            base = self._finder.base(archive)
-            built_on = f"  (built on {base})" if base is not None else ""
-            progress.info(f"  {number}. {archive.version}  {archive.path.name}{built_on}")
-
-    def _check_chain(self, released: Version | None, chosen: list[PatchArchive]) -> None:
-        """Make sure every archive fits the version before it, before anything changes.
-
-        An archive that names its base (``BASE`` file) must follow exactly that
-        version; archives without a base are not checked.
-
-        Args:
-            released: Newest released version, or None.
-            chosen: Archives to apply, ascending.
+            info: The archive's information.
+            patches: Patch files in order.
 
         Raises:
-            UpdateError: If an archive is built on a version that is not there.
+            UpdateError: If the patches do not apply or the result differs.
         """
-        current = released
-        for archive in chosen:
-            base = self._finder.base(archive)
-            if base is not None and base != current:
-                if current is None or base > current:
-                    raise UpdateError(
-                        f"{archive.version} is built on {base}, which is neither released nor "
-                        f"in the download folder; download scanbench-{base}-patch-*.tar.gz "
-                        f"and run the update again")
-                raise UpdateError(
-                    f"{archive.version} is built on {base}, but {current} comes first; "
-                    f"keep only the archives of one delivery chain in the download folder")
-            current = archive.version
+        git = self._ctx.git
+        git.switch(info.branch, start=info.base)
+        try:
+            git.apply(patches)
+        except UpdateError as exc:
+            git.switch(info.base)
+            git.delete_branch(info.branch)
+            raise UpdateError(f"STOP: the patches do not apply onto {info.base}; nothing changed") from exc
+        if info.tree and git.work.tree("HEAD") != info.tree:
+            raise UpdateError(f"STOP: result differs from the patch (tree {info.tree}) - check {info.branch}")
+        for guard in info.blobs:
+            if git.work.blob("HEAD", guard.path) != guard.after:
+                raise UpdateError(f"STOP: {guard.path} after the patch differs - check {info.branch}")
+
+    def _release(self, info: PatchInfo) -> None:
+        """Hand the applied branch over to ``tools/release.sh``.
+
+        Args:
+            info: The archive's information.
+        """
+        self._in_release = True
+        if info.releases:
+            self._ctx.progress.step(f"{info.branch}: tools/release.sh {info.release}")
+            self._tools.script.run(info.release, "-m", info.message, "--yes")
+        else:
+            self._ctx.progress.step(f"{info.branch}: tools/release.sh --merge-only")
+            self._tools.script.run("--merge-only", "--yes")
+        self._in_release = False
+
+    def _one(self, archive: PatchArchive) -> bool:
+        """Apply and release one archive.
+
+        Args:
+            archive: The archive.
+
+        Returns:
+            True if the archive ended in a release (then the run stops).
+        """
+        ctx = self._ctx
+        with tempfile.TemporaryDirectory(prefix="scanbench-patch.") as tmp:
+            info, patches = ArchiveFinder.unpack(archive, Path(tmp))
+            ctx.progress.step(f"{archive.branch} from {info.base}, release: {info.release}")
+            ctx.progress.info(info.message)
+            ctx.git.fetch()
+            if info.tree and ctx.git.work.has_tree_in_history(f"origin/{info.base}", info.tree):
+                ctx.progress.info(f"already applied: {info.branch}")
+                self._file_away(archive.path, archive.stored_name)
+                self.applied_before.append(info.branch)
+                return False
+            question = f"apply and publish as {info.release}" if info.releases else \
+                f"merge into {info.base} (no release)"
+            if not self._options.yes and not self._tools.confirm(f"{info.branch} {question}? [y/N] "):
+                ctx.progress.info(f"skipped: {info.branch}")
+                return False
+            self._guard_base(info)
+            self._apply(info, patches)
+        self._release(info)
+        self._file_away(archive.path, archive.stored_name)
+        self.applied.append(info.branch)
+        return info.releases
+
+    def _step2(self, installed: Version) -> None:
+        """Apply the archives of the download folder.
+
+        Args:
+            installed: Installed release (decides which old archives are stale).
+
+        Raises:
+            UpdateError: If the clone has uncommitted changes.
+        """
+        ctx, finder = self._ctx, self._tools.finder
+        pending = finder.pending()
+        self._show(pending, installed)
+        if self._options.list_only:
+            return
+        if pending and not self._clone:
+            ctx.progress.info(f"patch archives need the clone with tools/release.sh ({ctx.git.root}, "
+                              f"or --clone DIR) - skipped")
+            return
+        if pending:
+            ctx.git.work.abort_am()
+            if not ctx.git.work.is_clean():
+                raise UpdateError(f"uncommitted changes in {ctx.git.root}")
+        for number, archive in enumerate(pending, 1):
+            if self._one(archive):
+                if number < len(pending):
+                    ctx.progress.info("further archives: run 'scanbench update' again")
+                break
+        for path in finder.stale(installed):
+            self._file_away(path)
+
+    def _release_state(self) -> None:
+        """Continue or undo an interrupted release (``tools/release.sh --resume/--abandon``).
+
+        Raises:
+            UpdateError: If there is no clone with the release script.
+        """
+        option = self._options.release_state
+        if not self._clone:
+            raise UpdateError(f"{option} needs the clone with tools/release.sh ({self._ctx.git.root})")
+        self._ctx.progress.step(f"tools/release.sh {option}")
+        self._tools.script.run(option)
+
+    def _result(self) -> str:
+        """Return the closing sentence.
+
+        Returns:
+            What was applied, applied before, or nothing.
+        """
+        parts = [f"applied: {', '.join(self.applied)}" if self.applied else "no patch applied"]
+        if self.applied_before:
+            parts.append(f"applied before: {', '.join(self.applied_before)}")
+        return "; ".join(parts)
 
     def run(self) -> int:
-        """Execute the update and print the summary, also on failure.
+        """Execute the update and print the result, also on failure.
 
         Returns:
             0 on success, 1 on failure.
@@ -138,21 +306,18 @@ class UpdateService:
         progress = self._ctx.progress
         progress.header("scanbench update")
         try:
-            with self._lock:
-                released = self._released()
-                pending = self._finder.pending(released)
-                self._store(self._finder.obsolete(released, pending))
-                self._list(pending)
-                chosen = self._choose(pending) if pending else []
-                self._check_chain(released, chosen)
-                for archive in chosen:
-                    HotfixRelease(self._ctx).run(archive)
-                newest = chosen[-1].version if chosen else released
-                self._install(newest)
-                self._store(chosen)
-                self._store(self._finder.obsolete(newest, []))
+            with self._tools.lock:
+                if self._options.release_state:
+                    self._release_state()
+                    if self._options.release_state == "--abandon":
+                        progress.summary("DONE: interrupted release abandoned")
+                        return 0
+                self._step2(self._step1())
         except UpdateError as exc:
             progress.summary(f"FAILED: {exc}")
+            if self._in_release:
+                progress.info("the archive stays in the download folder; after a fix outside the code: "
+                              "scanbench update --resume; to undo the local release: scanbench update --abandon")
             return 1
-        progress.summary(f"DONE: scanbench {newest or 'not released yet'} is current")
+        progress.summary(f"DONE: {self._result()}")
         return 0

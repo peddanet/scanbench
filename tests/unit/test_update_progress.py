@@ -3,15 +3,22 @@
 from scanbench.ui.update_progress import UpdateProgress
 
 OUTPUT = """==== scanbench update ====
--- [1] read release state from GitHub
-       released: 0.2.4; active here: 0.2.4
-       pending: 0.2.5
--- [2] 0.2.5: branch hotfix/0.2.5 from main, apply patches
--- [3] 0.2.5: quality gates (local)
-==== scanbench quality gates  2026-11-12 02:11:33 ====
--- [0] privacy   privacy_scan.py                  PASS    0.1 s
--- [1] format    pycodestyle, 100 columns         PASS    0.3 s
--- [2] lint      pylint + docparams + mccabe      PASS    9.5 s"""
+-- [1] newer release?
+       installed release: 0.3.3   (repository: https://github.com/peddanet/scanbench.git)
+       pending: feature/update-two-step
+-- [2] feature/update-two-step from develop, release: minor
+-- [3] feature/update-two-step: tools/release.sh minor
+\x1b[1m\x1b[36m══ Quality gates ═══════\x1b[0m
+
+▶ [1/7] privacy tools/privacy_scan.py · files, paths, history
+  ✔ PASS  privacy scan: 3 term(s), 0 finding(s)      0 s
+
+▶ [2/7] shell shellcheck
+  ✔ PASS  6 scripts, no finding                      0 s
+
+▶ [3/7] format pycodestyle · max line 120
+  \x1b[33m\x1b[1m– SKIP\x1b[0m  format                passed before for this tree
+  ✔ PASS  stray result without a stage"""
 
 
 def test_steps_gates_and_percent() -> None:
@@ -19,10 +26,10 @@ def test_steps_gates_and_percent() -> None:
     progress = UpdateProgress()
     assert progress.percent() == 0 and progress.text() == "Step 0 of 2: starting"
     changed = [progress.feed(line) for line in OUTPUT.splitlines()]
-    assert changed.count(True) == 7
-    assert progress.total == 7 and progress.step == 3 and progress.gates == 3
-    assert progress.text() == "Step 3 of 7: 0.2.5: quality gates (local) - 3 of 6 gates"
-    assert progress.percent() == 36
+    assert changed.count(True) == 8
+    assert progress.total == 4 and progress.step == 3 and progress.gates == 3
+    assert progress.text() == "Step 3 of 4: feature/update-two-step: tools/release.sh minor - 3 of 7 gates"
+    assert progress.percent() == 61
     progress.feed("       pending: none")
-    progress.feed("-- [9] install v0.2.5 into a new venv and switch to it")
-    assert progress.total == 9 and progress.percent() == 89
+    progress.feed("-- [5] install v1.0.0")
+    assert progress.total == 5 and progress.percent() == 80

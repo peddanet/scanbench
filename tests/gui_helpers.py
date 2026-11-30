@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QMenu, QWidget
 from pytestqt.qtbot import QtBot
 
@@ -35,11 +36,13 @@ class Answers:
         Args:
             job: Answer of the print dialog.
             path: Answer of the file and folder dialogs.
-            name: Answer of the name question (presets).
+            name: Answer of the name question (presets, projects).
         """
         self.job = job
         self.path = path
         self.name = name
+        self.yes: list[bool] = []          # answers of the yes/no questions; empty = No
+        self.choice: int | None = None     # index chosen from a list; None = cancel
         self.questions: list[str] = []
 
     def ask_print(self, parent: QWidget, title: str, photos: bool) -> PrintJob | None:
@@ -77,7 +80,8 @@ class Answers:
         Returns:
             Dialogs answering from this object.
         """
-        return Dialogs(self.ask_print, self.ask_path, self.ask_path, self.ask_name)
+        return Dialogs(self.ask_print, self.ask_path, self.ask_path, self.ask_name, self.confirm,
+                       self.choose)
 
     def ask_name(self, parent: QWidget, question: str) -> str | None:
         """Answer a name question.
@@ -93,16 +97,60 @@ class Answers:
         self.questions.append(question)
         return self.name
 
+    def confirm(self, parent: QWidget, question: str) -> bool:
+        """Answer a yes/no question with the next prepared answer (No when none is left).
+
+        Args:
+            parent: Ignored.
+            question: Recorded.
+
+        Returns:
+            The prepared answer.
+        """
+        del parent
+        self.questions.append(question)
+        return self.yes.pop(0) if self.yes else False
+
+    def choose(self, parent: QWidget, question: str, entries: list[str]) -> str | None:
+        """Choose the prepared entry of a list.
+
+        Args:
+            parent: Ignored.
+            question: Recorded with the entries.
+            entries: The entries.
+
+        Returns:
+            The entry at the prepared index, or None.
+        """
+        del parent
+        self.questions.append(f"{question} {entries}")
+        return None if self.choice is None else entries[self.choice]
+
 
 def idle(qtbot: QtBot, runner: TaskRunner) -> None:
-    """Wait until all background jobs are done (twice: jobs may start jobs).
+    """Wait until all background jobs and their result callbacks are done.
+
+    The end of a job reaches the GUI thread as queued calls: first the
+    runner forgets the job, then the result callback runs. Under load the
+    runner can already be idle while the worker thread has not yet queued the
+    callback. So after every idle moment the test waits until the worker
+    threads have ended (then every call is queued) and delivers the queued
+    calls; a callback may start the next job, then the wait starts again.
 
     Args:
         qtbot: pytest-qt helper.
         runner: The runner.
+
+    Raises:
+        AssertionError: Jobs keep starting new jobs, or a worker never ends.
     """
-    for _ in range(2):
+    for _ in range(20):
         qtbot.waitUntil(lambda: not runner.busy(), timeout=60000)
+        assert runner.wait(60000), "worker threads did not end"
+        QCoreApplication.processEvents()
+        if not runner.busy():
+            return
+    raise AssertionError("background jobs keep starting new jobs")
 
 
 def context(qtbot: QtBot, scanner: FakeScanner, answers: Answers) -> TabContext:

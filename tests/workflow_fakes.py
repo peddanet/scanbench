@@ -5,7 +5,6 @@ from pathlib import Path
 
 from fakes import FakeShell
 
-from scanbench.domain.update_error import UpdateError
 from scanbench.domain.version import Version
 from scanbench.infrastructure.app_paths import AppPaths
 from scanbench.infrastructure.dev_environment import DevEnvironment
@@ -30,10 +29,12 @@ class FakeVersions(GitVersions):
         """
         super().__init__(FakeShell())
         self.released, self.line = released, line
-        self.refs: dict[str, Version] = {}
 
-    def released_version(self) -> Version | None:
+    def released_version(self, remote: str = "origin") -> Version | None:
         """Return the released version.
+
+        Args:
+            remote: Remote name or URL (ignored).
 
         Returns:
             The version.
@@ -48,32 +49,19 @@ class FakeVersions(GitVersions):
         """
         return self.line
 
-    def version_on(self, ref: str) -> Version | None:
-        """Return the version on a ref.
-
-        Args:
-            ref: The ref.
-
-        Returns:
-            The version, if known.
-        """
-        return self.refs.get(ref)
-
 
 @dataclass
 class GitState:
-    """Branches, pushed refs and configuration of the fake clone.
+    """Branches and pushed refs of the fake clone.
 
     Attributes:
         branches: Local branches.
         pushed: Refs pushed to origin.
-        config: Git configuration values.
         remote: Whether ``origin`` exists.
     """
 
     branches: set[str] = field(default_factory=lambda: {"main", "develop"})
     pushed: set[str] = field(default_factory=set)
-    config: dict[str, str] = field(default_factory=dict)
     remote: bool = True
 
 
@@ -100,37 +88,6 @@ class FakeRefs(GitRefs):
         """
         return branch in self._state.branches
 
-    def on_remote(self, branch: str) -> bool:
-        """Return whether the branch was pushed.
-
-        Args:
-            branch: Branch.
-
-        Returns:
-            True if pushed.
-        """
-        return branch in self._state.pushed
-
-    def get_config(self, key: str) -> str:
-        """Return a stored configuration value.
-
-        Args:
-            key: Key.
-
-        Returns:
-            Value or empty string.
-        """
-        return self._state.config.get(key, "")
-
-    def set_config(self, key: str, value: str) -> None:
-        """Store a configuration value.
-
-        Args:
-            key: Key.
-            value: Value.
-        """
-        self._state.config[key] = value
-
 
 class FakeGit(GitRepo):
     """Records git operations; applying patches sets the version line."""
@@ -144,7 +101,7 @@ class FakeGit(GitRepo):
             versions: Version state changed by ``apply``.
             root: Pretended clone root.
             remote: Whether ``origin`` exists.
-            state: Branches, pushed refs and configuration; a new one if None.
+            state: Branches and pushed refs; a new one if None.
         """
         super().__init__(FakeShell(root), versions)
         self.log, self.fake_versions, self.remote = log, versions, remote
@@ -173,10 +130,6 @@ class FakeGit(GitRepo):
         """
         self.log.append(f"switch {branch}")
         self.state.branches.add(branch)
-
-    def pull(self) -> None:
-        """Record."""
-        self.log.append("pull")
 
     def apply(self, patches: list[Path]) -> None:
         """Record and move the version line forward.
@@ -218,58 +171,14 @@ class FakeGit(GitRepo):
 class FakeGitHub(GitHubCli):
     """Records GitHub operations."""
 
-    def __init__(self, log: Log, fail_checks: bool = False) -> None:
+    def __init__(self, log: Log) -> None:
         """Store the shared log.
 
         Args:
             log: Shared call log.
-            fail_checks: Make ``wait_checks`` fail.
         """
         super().__init__(FakeShell(), lambda _s: None)
-        self.log, self.fail_checks = log, fail_checks
-
-    def open_pr(self, base: str, head: str, title: str) -> str:
-        """Record.
-
-        Args:
-            base: Base.
-            head: Head.
-            title: Title.
-
-        Returns:
-            A fake URL.
-        """
-        self.log.append(f"pr {head}->{base}")
-        return f"https://pr/{head}"
-
-    def wait_checks(self, url: str) -> None:
-        """Record or fail.
-
-        Args:
-            url: URL.
-
-        Raises:
-            UpdateError: If configured to fail.
-        """
-        self.log.append("checks")
-        if self.fail_checks:
-            raise UpdateError("CI failed")
-
-    def merge(self, url: str) -> None:
-        """Record.
-
-        Args:
-            url: URL.
-        """
-        self.log.append("merge")
-
-    def update_branch(self, url: str) -> None:
-        """Record.
-
-        Args:
-            url: URL.
-        """
-        self.log.append("update-branch")
+        self.log = log
 
     def wait_run(self, ref: str, event: str) -> str:
         """Record.

@@ -71,7 +71,8 @@ bash install.sh
 | 3 | lets you read it before running it | normal user |
 | 4 | installs the newest release into its own venv below `~/.local/share/scanbench`, links `~/.local/bin/scanbench`, adds the menu entry | normal user: writes only below your home directory |
 
-Other locations: set `SCANBENCH_HOME` and `SCANBENCH_BIN` before step 4
+Folders follow the XDG layout; another directory for the launcher link:
+set `SCANBENCH_BIN` before step 4
 ([user guide, section 2.3](docs/user/README.md#23-where-the-installation-goes)).
 Package names are those of Debian and Ubuntu (including Pop!_OS).
 
@@ -111,15 +112,15 @@ This page is the short version. Everything in detail:
 
 ## Updates
 
-`bash install.sh` again installs a newer release; an open window offers the
-switch. For the maintainer, `scanbench update` turns delivered patch archives
-into releases with all quality gates and CI runs
+`scanbench update` installs a newer release (or `bash install.sh` again); an
+open window offers the switch. For the maintainer, the same command then
+applies delivered patch archives and releases them with `tools/release.sh`
 ([user guide, section 8](docs/user/README.md#8-updating)).
 
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md). In short: git-flow branches, pull
-requests only, all six quality gates green (`tools/check.sh`).
+requests only, all seven quality gates green (`tools/check.sh`).
 
 ## Licence
 

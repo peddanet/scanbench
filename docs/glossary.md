@@ -12,8 +12,18 @@ for photos.
 **airscan (sane-airscan)** -- SANE backend for network scanners speaking eSCL
 or WSD. [sane-airscan](https://github.com/alexpevzner/sane-airscan)
 
+**Allow list (privacy gate)** -- local file of phrases in which a deny-list
+term is permitted, and of e-mail addresses accepted as commit or tag
+identities although they are no no-reply address; see
+[quality gates](developer/quality-gates.md#privacy-gate-deny-list-and-allow-list).
+
 **Annotated tag** -- git tag with author, date and message; marks releases.
 [git-tag](https://git-scm.com/docs/git-tag)
+
+**Answer file** -- `release.conf` below `~/.config/dev-conventions/` or
+`~/.config/scanbench/`: answers given in advance to the questions of
+`tools/check.sh` and `tools/release.sh` (read, never executed); see
+[quality gates](developer/quality-gates.md#answers-given-in-advance).
 
 **Area scan** -- scan of only a part of the glass (`scanimage -l -t -x -y`,
 in mm); scanbench scans the area around the frames found by a preview scan.
@@ -32,9 +42,22 @@ without passing checks.
 changes; finds the shadow line around photos.
 [OpenCV tutorial](https://docs.opencv.org/4.x/da/d22/tutorial_py_canny.html)
 
+**Check cache** -- memory of `tools/check.sh` in `.git/checked-gates`: a
+gate that passed for the same tree, Python and packages is skipped next time;
+see [quality gates](developer/quality-gates.md#each-gate-once-per-tree).
+
 **CUPS** -- printing system of Linux and macOS; scanbench uses its command
 line clients `lp`, `lpstat`, `lpoptions`.
 [CUPS documentation](https://openprinting.github.io/cups/doc/options.html)
+
+**dev-conventions bundle** -- the shared scripts, templates and rules of all
+command-line tools of the author (repository `peddanet/dev-conventions`, one
+tag per version); scanbench follows v23. Its files are copied byte for byte
+and listed in `tools/bundle.sha256`.
+
+**Deny list (privacy gate)** -- local file of terms (names, host names,
+addresses) that must never appear in the repository; see
+[quality gates](developer/quality-gates.md#privacy-gate-deny-list-and-allow-list).
 
 **Deskew** -- turning a slightly skewed scan back to horizontal; scanbench
 rotates only, so results stay rectangles.
@@ -121,8 +144,17 @@ points (`cv2.minAreaRect`); gives position, size and skew of a photo.
 
 **mypy** -- static type checker for Python. [mypy](https://mypy.readthedocs.io/)
 
+**No-reply address** -- e-mail address provided by GitHub
+(`<ID>+<user>@users.noreply.github.com`) for commits, so no private address
+becomes public.
+[GitHub Docs](https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-email-preferences/setting-your-commit-email-address)
+
 **offscreen platform** -- Qt platform plugin that renders without a display;
 used for GUI tests. [pytest-qt troubleshooting](https://pytest-qt.readthedocs.io/en/latest/troubleshooting.html)
+
+**patch.info** -- key file in a patch archive: branch, base branch, tree
+hashes before and after, release part and message; `scanbench update` reads
+it ([release process](developer/release-process.md#patch-delivery-and-scanbench-update)).
 
 **PDFSETTINGS** -- Ghostscript presets `/screen` (72 dpi images), `/ebook`
 (150 dpi), `/printer` and `/prepress` (300 dpi).
@@ -153,9 +185,17 @@ least 75 dpi) that only locates the photos.
 
 **PySide6** -- official Python binding of Qt 6. [Qt for Python](https://doc.qt.io/qtforpython-6/)
 
+**pytest-xdist** -- pytest plugin that spreads the tests over several worker
+processes. [pytest-xdist](https://pytest-xdist.readthedocs.io/)
+
 **pytest-qt** -- pytest plugin for Qt applications. [pytest-qt](https://pytest-qt.readthedocs.io/)
 
 **Quality gate** -- automated check that must pass before a change moves on.
+
+**Required check** -- CI job that branch protection requires to be green
+before a commit may enter `main` or `develop`; here `gates (3.12)` and
+`gates (3.14)` from GitHub Actions.
+[GitHub docs](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 
 **rclone** -- program that copies files to cloud storage. [rclone](https://rclone.org/docs/)
 
@@ -177,6 +217,13 @@ edge: a thin light line or an edge line; `FrameSplitter` cuts blobs there.
 **Settings layer** -- source of a setting value: built-in, default, preset or
 changed (this run); the highest layer that sets a value wins.
 [Settings](developer/settings.md)
+
+**ShellCheck** -- static analysis tool that finds bugs in shell scripts;
+gate `[1] shell`. [shellcheck.net](https://www.shellcheck.net/)
+
+**Social preview** -- picture GitHub shows when a repository link is shared;
+1280 x 640 pixels, PNG, JPG or GIF below 1 MB.
+[GitHub Docs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview)
 
 **Source checkout** -- code run from a git clone instead of an installed
 release; scanbench marks it in its version text.

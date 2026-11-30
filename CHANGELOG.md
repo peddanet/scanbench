@@ -4,6 +4,117 @@ All notable changes are documented here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [Unreleased]
+
+## [1.0.0] - 2026-11-30
+
+### Added
+
+- Documents: **Save project ...** keeps the raw pages (order, rotation,
+  resolution) under a name in `~/.local/share/scanbench/sessions/documents/`;
+  **Open project ...** continues one later. After **Save PDF ...** scanbench
+  asks whether to start a new document.
+- Quality gate `[1] shell`: ShellCheck checks `install.sh`, `tools/*.sh` and
+  the pre-push hook, locally and in CI.
+- `tools/check.sh` runs each gate once per tree: a gate that passed for the
+  same tree, Python and packages is skipped next time, so a stopped run
+  continues at the first gate not passed; `privacy` and `shell` always run
+  (`CHECK_FULL=1` runs all; CI and `--only` never skip).
+- Tests run in parallel (pytest-xdist) on `TEST_WORKERS` workers: `free`
+  (default), `all`, a number or `ask`; answers can be given in advance in
+  `release.conf` (sample `examples/release.conf.sample`).
+- Shared tools of dev-conventions v23, byte for byte: `tools/output.sh`,
+  `tools/answers.sh`, `tools/same-code.sh`, `tools/review.sh`,
+  `tools/release.sh`, `tools/pytest_progress.py`, `tools/bundle_tests.py`;
+  their tests are skipped while `tools/bundle.sha256` matches.
+- `examples/` with samples of every local file: settings, a preset, the
+  privacy deny and allow lists; tests keep them in step with the code.
+- CONTRIBUTING: table "Local files of a developer" with the copy commands for
+  the privacy lists.
+- `docs/images/social-preview.svg` and `.png` (GitHub preview, 1280 x 640),
+  rendered with `tools/social_preview.py`.
+
+### Changed
+
+- Privacy gate with the rules of mediatools: terms match whole words only,
+  an allow list of phrases permits a term inside them, author, committer and
+  tagger of the whole history must use a no-reply address (or be listed),
+  tag annotations are searched. Without deny terms it fails (exit status 2)
+  instead of passing neutrally; only CI skips it. Lists are named
+  `denylist.txt` and `allowlist.txt` in `~/.config/scanbench/privacy/`; the
+  old `deny.txt` is still read, with a hint to rename it.
+- `tools/check.sh` activates the project's `.venv` itself if no venv is
+  active.
+- `tools/check.sh` follows the dev-conventions v23 template: one console
+  look for all scripts (stages `▶ [n/7]`, result lines, progress bar of the
+  tests, result block). The update dialog reads the new stage lines.
+- Line length 120 for pycodestyle and pylint (was 100).
+- Releases are built with `tools/release.sh` (no `release/X.Y.Z` branches by
+  hand any more); CONTRIBUTING describes features, hotfixes, `--resume` and
+  `--abandon`. The privacy lists are copied with `cp --update=none`.
+- CI (workflow `quality-gates`) after the dev-conventions v23 template: pull
+  requests run the jobs `gates (3.12)` and `gates (3.14)`, one step
+  `gate: <name>` per gate, tests on all runner threads; a tag runs only
+  `release-check`. The required checks of the branch protection are now
+  `gates (3.12)` and `gates (3.14)`.
+- `scanbench publish` sets the branch protection of dev-conventions v23:
+  required checks `gates (3.12)` and `gates (3.14)` from GitHub Actions only,
+  no required pull request (`tools/release.sh` pushes exactly the commit
+  whose pull request passed), rules for admins too, no force push, no
+  deletion.
+
+- Tests are isolated from the desktop and the user's data: temporary `HOME`,
+  XDG folders and runtime directory, a non-existent `WAYLAND_DISPLAY`, no
+  `DISPLAY` or session bus; every wait for a child process is bounded.
+- The program icon moved to `src/scanbench/data/scanbench.svg`; installed
+  file names are unchanged.
+- XDG layout only: `SCANBENCH_HOME` (everything in one folder, e.g.
+  `~/scripts/scanbench.d`) is no longer used. On its first start scanbench
+  moves settings, logs, sessions, patch archives, privacy lists and the
+  update lock from such a folder - and `config/` and `logs/` below
+  `~/.local/share/scanbench`, written by menu entries of older releases -
+  into the XDG folders; it never overwrites, reports every move (terminal and
+  `layout-move.log`) and removes emptied folders. Installed releases are not
+  moved.
+- The update lock moved to `~/.local/state/scanbench/update.lock`.
+- `scanbench update` works in the two steps of dev-conventions v24: step 1
+  installs a newer release of the repository (`git ls-remote`); step 2
+  applies the archives `scanbench-feature-<name>.tar.gz` /
+  `scanbench-hotfix-<name>.tar.gz` (with `patch.info`) oldest first, asks
+  once per archive, guards base and result trees, and hands over to
+  `tools/release.sh` (`--merge-only` for `release=none`). An archive applied
+  before is filed away without a question; used and old downloads move to
+  the releases folder, an existing name is kept as `<name>.~N~`. New options
+  `--list`, `--resume`, `--abandon`; `-y` short for `--yes`.
+- `tools/make_patch_archive.py` builds archives of the new format.
+
+### Removed
+
+- `tools/gate_summary.py` and the job summary in CI (`check.sh` has no
+  `--json` output any more).
+- The update flow of 0.3: versioned archives `scanbench-X.Y.Z-patch-N.tar.gz`
+  with `BASE`, one hotfix and three CI runs per delivery, the option
+  `--upto`. Such archives are no longer applied (refused, or moved away when
+  their version is installed).
+
+### Fixed
+
+- Documents: after deleting or turning a page the window could jump to
+  another monitor, shrink and refuse to maximise. The large preview asked for
+  the size of its picture as minimum, and a picture drawn for a maximised
+  window made the window demand more than the screen. The preview now takes
+  the space it gets and is drawn again when that changes.
+- Two-sided feeder scans showed every back side upside down (the Canon PIXMA
+  feeder delivers them so); the back sides are now turned by 180 degrees
+  (setting **Back sides** in the section Feeder; "as scanned" switches it
+  off).
+- Update dialog: a line of the update output that arrived in two pieces was
+  shown as two lines (an unbuffered `print` writes text and newline
+  separately); the dialog now waits for the end of the line.
+- The menu entry no longer sets `SCANBENCH_HOME`: started from the menu,
+  scanbench kept settings and logs below `~/.local/share/scanbench` instead
+  of the XDG folders used when started in a terminal.
+
 ## [0.3.3] - 2026-11-19
 
 ### Fixed

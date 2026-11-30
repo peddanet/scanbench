@@ -4,14 +4,18 @@ import re
 from dataclasses import dataclass
 
 _STEP = re.compile(r"^-- \[(\d+)\] (.+?)\s*$")
-_GATE = re.compile(r"^-- \[(\d)\] (\w+)\s.*\s(PASS|FAIL|skipped)\b")
+_GATE_STAGE = re.compile(r"^▶ \[(\d+)/(\d+)\] \w+")
+"""Stage line of tools/check.sh (bundle look): ``▶ [3/7] format  pycodestyle``."""
+_GATE_RESULT = re.compile(r"^\s+[✔✘–] (PASS|FAIL|SKIP)\b")
+"""Result line of a gate: ``✔ PASS``, ``✘ FAIL`` or ``– SKIP``."""
 _PENDING = re.compile(r"^\s*pending: (.+)$")
+_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
-STEPS_PER_RELEASE = 5
-"""Steps per archive: apply, gates, pull request into main, tag, back-merge."""
+STEPS_PER_RELEASE = 2
+"""Steps per archive: apply (with the guards), tools/release.sh (gates, checks, release)."""
 
-GATES = 6
-"""Number of quality gates (privacy, format, lint, types, security, tests)."""
+GATES = 7
+"""Number of quality gates (privacy, shell, format, lint, types, security, tests)."""
 
 
 @dataclass
@@ -20,7 +24,7 @@ class UpdateProgress:
 
     Attributes:
         step: Number of the current step, 0 before the first.
-        total: Expected number of steps (read state, per archive 5, install).
+        total: Expected number of steps (newer release, install, per archive 2).
         title: Title of the current step.
         gates: Quality gates finished in the current gate run.
         started: Start time (``time.monotonic``) for the elapsed time.
@@ -31,6 +35,7 @@ class UpdateProgress:
     title: str = "starting"
     gates: int = 0
     started: float = 0.0
+    _gate: int = 0
 
     def feed(self, line: str) -> bool:
         """Read one output line.
@@ -41,15 +46,19 @@ class UpdateProgress:
         Returns:
             True if the state changed.
         """
-        if (gate := _GATE.match(line)) is not None:
-            self.gates = int(gate[1]) + 1
+        line = _COLOUR.sub("", line)
+        if (stage := _GATE_STAGE.match(line)) is not None:
+            self._gate = int(stage[1])
+            return False
+        if _GATE_RESULT.match(line) is not None and self._gate:
+            self.gates = self._gate
             return True
         if (pending := _PENDING.match(line)) is not None:
             count = 0 if pending[1].strip() == "none" else len(pending[1].split(","))
             self.total = 2 + STEPS_PER_RELEASE * count
             return True
         if (step := _STEP.match(line)) is not None:
-            self.step, self.title, self.gates = int(step[1]), step[2], 0
+            self.step, self.title, self.gates, self._gate = int(step[1]), step[2], 0, 0
             self.total = max(self.total, self.step)
             return True
         return False
@@ -58,7 +67,7 @@ class UpdateProgress:
         """Describe the state in one line.
 
         Returns:
-            E.g. ``Step 3 of 7: 0.2.5: quality gates (local) - 4 of 6 gates``.
+            E.g. ``Step 3 of 7: 0.2.5: quality gates (local) - 4 of 7 gates``.
         """
         gates = f" - {self.gates} of {GATES} gates" if self.gates else ""
         return f"Step {self.step} of {self.total}: {self.title}{gates}"

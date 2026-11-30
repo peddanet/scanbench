@@ -19,101 +19,75 @@ Back to: [Developer documentation](README.md) · [Documentation home](../README.
 | Branch | Purpose | From | Into |
 |---|---|---|---|
 | `main` | released states only, each tagged | -- | -- |
-| `develop` | integration | `main` | `main` via release branch |
-| `feature/<name>` | one feature or fix | `develop` | `develop` (pull request) |
-| `release/X.Y.Z` | version, changelog, documentation | `develop` | `main` (pull request) |
-| `hotfix/X.Y.Z` | urgent fix of a release | `main` | `main` and `develop` |
+| `develop` | integration | `main` | `main` (release) |
+| `feature/<name>` | one feature or fix | `develop` | `develop` (rebase, `--no-ff`) |
+| `hotfix/<name>` | urgent fix of a release, always a patch | `main` | `main` and `develop` |
 
-Merges keep all commits (merge commits); squash and rebase merging are
-disabled on GitHub. The integrator (repository owner) merges and tags.
+There are no release branches any more (until 0.3: `release/X.Y.Z` by
+hand); `tools/release.sh` builds a release on `develop` or on the hotfix
+branch and changes `main` and `develop` only through its checked push.
+Merges keep all commits; squash and rebase merging are disabled on GitHub.
 
-## Feature cycle
+## Feature cycle and release
 
-~~~bash
-git switch develop && git pull --ff-only && git switch -c feature/NAME
-tools/check.sh
-git push -u origin feature/NAME
-pr=$(gh pr create --base develop --fill)
-sleep 30 && gh pr checks "$pr" --watch && gh pr merge "$pr" --merge --delete-branch \
-  && git switch develop && git pull --ff-only
-~~~
-
-`pr=$(...)` keeps the URL of the new pull request; `sleep 30` gives GitHub
-time to register the checks, otherwise `--watch` reports "no checks". All
-commands as normal user; `gh` acts with your GitHub login.
-
-## Feature release
-
-~~~bash
-git switch develop && git pull --ff-only && git switch -c release/X.Y.Z
-# set __version__, move [Unreleased] to "## [X.Y.Z] - YYYY-MM-DD", update docs
-tools/check.sh && git commit -am "Release X.Y.Z" && git push -u origin release/X.Y.Z
-pr=$(gh pr create --base main --title "Release X.Y.Z" --fill)
-sleep 30 && gh pr checks "$pr" --watch && gh pr merge "$pr" --merge --delete-branch
-~~~
-
-Tag and back-merge:
-
-~~~bash
-git switch main && git pull --ff-only \
-  && grep -q '^__version__ = "X.Y.Z"$' src/scanbench/__init__.py \
-  && git tag -a vX.Y.Z -m "scanbench X.Y.Z" && git push origin vX.Y.Z
-git switch develop && pr=$(gh pr create --base develop --head main \
-  --title "Merge release X.Y.Z into develop" --body "Back-merge of release X.Y.Z.") \
-  && sleep 30 && gh pr checks "$pr" --watch && gh pr merge "$pr" --merge \
-  && git pull --ff-only
-~~~
-
-The `grep -q` guard makes the tag impossible if the version line does not
-match.
+Done by `tools/release.sh`, described with all commands in
+[CONTRIBUTING, Integrating and releasing](../../CONTRIBUTING.md#integrating-and-releasing-toolsreleasesh).
+In short: one pull request per published commit runs the required checks
+`gates (3.12)` and `gates (3.14)` once; that exact commit is pushed to
+`main`/`develop` with the tag; the tag run only checks that the tag is on
+`main` and equals `__version__`.
 
 ## Patch delivery and `scanbench update`
 
 The assistant works in its own clone, commits with the author's GitHub
-noreply identity, runs `tools/check.sh`, and delivers `git format-patch`
-output as `scanbench-X.Y.Z-patch-N.tar.gz`, always based on the newest
-release; N counts the deliveries of one version (1, 2, …), so a corrected
-delivery has its own name. (Up to 0.2.4 the name had no N; the update of
-0.2.3 and older does not recognise N.) It never pushes.
-
-From 0.3.0 on the archive is built with `tools/make_patch_archive.py`
-(normal user, in the repository):
+noreply identity, runs `tools/check.sh` on Python 3.12, 3.13 and 3.14, and
+delivers one archive per branch, built on the current `develop` (feature) or
+`main` (hotfix). It never pushes. The archive is built with
+`tools/make_patch_archive.py` (normal user, in the repository, on the finished
+branch):
 
 ~~~bash
-python3 tools/make_patch_archive.py <commit of the previous delivery> <out dir> --build 1
+python3 tools/make_patch_archive.py develop ~/Downloads --release minor --message "<release message>"
 ~~~
 
-It writes the patches of `<base>..HEAD` and a file `BASE` with the version of
-the base commit. A cumulative delivery (for a user who skipped one) is the
-same command with an older base.
+It writes `scanbench-<kind>-<name>.tar.gz` with the patches
+`origin/<base>..HEAD` and `patch.info`:
 
-The maintainer turns delivered archives into releases with
-`scanbench update` (terminal) or the menu **scanbench > Update ...**. The
-steps per version are listed in the user documentation,
-[user guide, section 8.3](../user/README.md#83-maintainer-release-delivered-patches).
-Deliveries go through the hotfix path even for small additions; strictly by
-Semantic Versioning some of them are minor increments. This is a deliberate
-simplification for a single maintainer.
+| Key | Meaning |
+|---|---|
+| `branch` | `feature/<name>` or `hotfix/<name>`; must match the file name |
+| `base` | `develop` or `main` |
+| `base_tree` | tree of `origin/<base>` the patches were built on |
+| `tree` | tree after the patches; also marks an archive as applied before |
+| `release` | `patch`, `minor`, `major`, or `none` (merge only) |
+| `message` | release message |
+| `blob` (optional, repeatable) | `path before after`: blob hashes of one file, for archives without trees |
+
+`scanbench update` (`application/update_service.py`) follows the two steps of
+dev-conventions (chapter "Update command"; reference
+`reference/mediatools-apply-release.sh` of the bundle):
 
 | Design point | Implementation |
 |---|---|
-| order | archives are applied strictly in ascending version order; the list is printed first |
-| chain | `ArchiveFinder.base` reads `BASE`; `UpdateService._check_chain` requires every archive to follow its named base (the released version or the archive before it) and stops before any change otherwise; archives without `BASE` are not checked |
-| choice per version | highest delivery number N, then newest browser copy (`ArchiveFinder.newest_per_version`) |
-| corrected delivery | the SHA-256 of the applied archive is stored in the clone's git configuration (`scanbench.hotfix-X-Y-Z`); a local `hotfix/X.Y.Z` built from another archive is deleted and rebuilt, one already on `origin` stops the update |
-| tidy download folder | `ArchiveFinder.obsolete`: archives of released versions and older deliveries or copies go to the archive store at the start and the end of each run |
-| local gates | run in `<clone>/.venv`, created and refreshed by the update; the push afterwards skips the pre-push hook because the same commit was just checked |
-| resumable | each step checks the state first (version on `origin/main`, existing tag, open pull request, merged state) |
-| network | reading `git` and `gh` calls are retried 5 times, 10 s apart |
-| parallel runs | prevented by an exclusive lock on `<release dir>/update.lock` |
-| after the update | newest release installed into its own venv, link switched, archives moved to `<release dir>/releases` |
+| step 1 | `GitVersions.released_version(url)` (`git ls-remote`) against the active release; newer: `ReleaseInstaller.install` (`install.sh` of the clone); unreachable: skipped with a note |
+| order | `ArchiveFinder.pending`: newest copy per branch, oldest first by modification time; the run ends after the first archive that releases |
+| applied before | `GitWorkTree.has_tree_in_history("origin/<base>", tree)`: no question, no guard, moved |
+| guards | `fast_forward(base)`, `base_tree` and `blob` before; `tree` and `blob` after; an existing branch stops |
+| release | `ReleaseScript.run`: `tools/release.sh <part> -m <message> --yes`, or `--merge-only --yes`; `--resume` and `--abandon` are passed on |
+| tidy download folder | `ArchiveFinder.file_away`: used archives, older copies and installed 0.3 archives go to `<release dir>/releases`; an existing name is kept as `<name>.~N~` (like `mv --backup=numbered`) |
+| parallel runs | prevented by an exclusive lock on `~/.local/state/scanbench/update.lock` |
+| network | reading `git` calls are retried 5 times, 10 s apart |
 
-The equivalent manual commands are the feature-release and tag blocks above.
+Deviations from the reference script, on purpose: the update is part of the
+Python package (tested with real repositories in
+`tests/unit/test_update_service.py`) instead of a shell script; stale
+downloads are moved to the releases folder instead of deleted (owner's rule:
+move, never delete); without a clone step 1 names the `install.sh` command
+instead of installing with pip, because every release lives in its own venv.
 
 ## First publication: `scanbench publish`
 
 Once, on a fresh clone with the first patch series applied: gates, `gh repo
 create`, push `main` and `develop`, merge commits only, first CI run on
-`develop` (registers the check `gates`), branch protection, tag on `main`,
-installation. Manual equivalent: [CI, branch protection](ci.md#branch-protection)
-and the tag block above.
+`develop` (registers the checks `gates (3.12)` and `gates (3.14)`), branch protection, tag on `main`,
+installation. Manual equivalent: [CI, branch protection](ci.md#branch-protection).

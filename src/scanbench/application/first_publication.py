@@ -49,7 +49,7 @@ class FirstPublication:
         ctx = self._ctx
         ctx.progress.step("merge commits only, default branch main")
         ctx.github.configure_repo(self._repo)
-        ctx.progress.step("first CI run on develop (registers the check 'gates')")
+        ctx.progress.step("first CI run on develop (registers the checks 'gates (3.12)' and 'gates (3.14)')")
         ctx.github.dispatch("develop")
         url = ctx.github.wait_run("develop", "workflow_dispatch")
         ctx.progress.ci("CI", "manual run on develop", url)

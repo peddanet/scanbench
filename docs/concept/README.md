@@ -58,7 +58,7 @@ unchanged as the record of the design decision.
 
 | Concept | Implementation | Reason |
 |---|---|---|
-| `tools/summary.py` | `tools/gate_summary.py` | name says what it summarises |
+| `tools/summary.py` | `tools/gate_summary.py` (removed with dev-conventions v23: its `check.sh` writes no JSON report) | name says what it summarises |
 | CI installs `sane-utils ghostscript` | CI installs Qt system libraries only | M0 has no SANE or Ghostscript tests yet; SANE test-backend tests come with M1 |
 | pylint defaults "from memory" | defaults confirmed with `pylint --generate-toml-config`, pylint 4.1.3 | open point of the concept closed |
 | package name `sane-airscan` to verify | confirmed for Ubuntu 24.04 (noble, main) on Launchpad | open point of the concept closed |
