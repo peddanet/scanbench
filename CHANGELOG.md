@@ -57,10 +57,6 @@ All notable changes are documented here. The format follows
   whose pull request passed), rules for admins too, no force push, no
   deletion.
 
-### Removed
-
-- `tools/gate_summary.py` and the job summary in CI (`check.sh` has no
-  `--json` output any more).
 - Tests are isolated from the desktop and the user's data: temporary `HOME`,
   XDG folders and runtime directory, a non-existent `WAYLAND_DISPLAY`, no
   `DISPLAY` or session bus; every wait for a child process is bounded.
@@ -75,6 +71,11 @@ All notable changes are documented here. The format follows
   `layout-move.log`) and removes emptied folders. Installed releases are not
   moved.
 - The update lock moved to `~/.local/state/scanbench/update.lock`.
+
+### Removed
+
+- `tools/gate_summary.py` and the job summary in CI (`check.sh` has no
+  `--json` output any more).
 
 ### Fixed
 
