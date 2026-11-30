@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
 ### Added
 
 - Documents: **Save project ...** keeps the raw pages (order, rotation,
