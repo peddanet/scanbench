@@ -19,6 +19,11 @@ All notable changes are documented here. The format follows
 - `scanbench publish` sets "Require linear history" explicitly off; ci.md
   names the merge methods (merge commits only).
 
+### Fixed
+
+- `examples/settings.toml.sample` no longer names `SCANBENCH_HOME`, which is
+  not used since the XDG layout.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added
