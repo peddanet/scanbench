@@ -10,6 +10,7 @@ from scanbench.domain.paper_format import PaperFormat
 from scanbench.domain.pdf_quality import PdfQuality
 from scanbench.domain.scan_error import ScanError
 from scanbench.domain.scan_settings import ScanSettings
+from scanbench.domain.scan_source import ScanSource
 from scanbench.infrastructure.image_store import ImageStore
 from scanbench.infrastructure.pdf_writer import PdfWriter
 from scanbench.infrastructure.scan_observer import ScanObserver
@@ -60,7 +61,7 @@ class DocumentSession:
         self.pages: list[Page] = []
 
     def scan(self, device: str, settings: ScanSettings, options: DeviceOptions,
-             observer: ScanObserver | None = None) -> list[Page]:
+             observer: ScanObserver | None = None, back_turns: int = 0) -> list[Page]:
         """Scan one flatbed page or the whole feeder and append the pages.
 
         Args:
@@ -68,6 +69,8 @@ class DocumentSession:
             settings: Wanted settings.
             options: What the device offers.
             observer: Receiver of progress and the partial image.
+            back_turns: Quarter turns for every back side of a two-sided feeder
+                scan (front, back, front ...); 2 turns pages delivered upside down.
 
         Returns:
             The new pages.
@@ -75,8 +78,10 @@ class DocumentSession:
         self._runs += 1
         prefix = self._work_dir / f"scan{self._runs:03d}"
         paths = self._scanner.scan(device, settings, options, prefix, observer)
-        added = [Page(p, self._store.resolution(p, settings.resolution), 0, self._runs)
-                 for p in paths]
+        duplex = settings.source is ScanSource.ADF_DUPLEX
+        added = [Page(p, self._store.resolution(p, settings.resolution),
+                      back_turns % 4 if duplex and number % 2 else 0, self._runs)
+                 for number, p in enumerate(paths)]
         self.pages.extend(added)
         return added
 

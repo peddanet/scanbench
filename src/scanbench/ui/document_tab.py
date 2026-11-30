@@ -118,8 +118,9 @@ class DocumentTab(ScanTab):
             return
         device, options = selected
         settings = self.panel.settings()
+        backs = int(self.settings.value("documents.duplex_backs"))
         self.run_scan(f"Scanning ({settings.source.value}, {settings.mode.value}) ...",
-                      lambda observer: self._session.scan(device, settings, options, observer),
+                      lambda observer: self._session.scan(device, settings, options, observer, backs),
                       self._scanned)
 
     def show_partial(self, pixels: NDArray[np.uint8]) -> None:

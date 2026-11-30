@@ -209,6 +209,12 @@ SCANBENCH_TEST_DEVICE=1 scanbench
 
 Rotations are applied when saving, so editing never degrades the scan.
 
+**Two-sided with the feeder (Feeder, both sides):** the Canon PIXMA feeder
+delivers every back side upside down. scanbench turns the back sides by 180°
+at once (setting **Back sides** in the section *Feeder*; "as scanned" turns
+nothing). The turn is a normal page rotation: the thumbnails show it, and a
+single page can be turned back by hand.
+
 **Two-sided without a duplex feeder (manual duplex):** scan the stack, turn it
 over without re-sorting, scan again, then **Merge fronts + backs**. The runs
 are interleaved into reading order; both must have the same number of sheets.
@@ -614,6 +620,7 @@ All options (generated from the program, `tools/settings_table.py`):
 | documents | Resolution | Basic | as offered by the scanner (dpi) | 300 dpi | `documents.resolution` | Dots per inch. 300 dpi is enough for text; doubling it quadruples pixels, memory and scan time. |
 | documents | Paper | Basic | A4 / A5 / A6 / Letter | A4 | `documents.paper` | Scanned area. The flatbed is at most 215.9 mm wide. |
 | documents | PDF size | Basic | Original (lossless) / Screen (72 dpi) / E-book (150 dpi) / Printer (300 dpi) / Prepress (300 dpi, best) | E-book (150 dpi) | `documents.pdf_size` | Reduction of the saved PDF with Ghostscript, always from the lossless pages. E-book is small and readable; Original keeps every pixel. |
+| documents | Back sides | Feeder | turn 180 degrees / as scanned | turn 180 degrees | `documents.duplex_backs` | Turn of every back side when the feeder scans both sides. The Canon PIXMA feeder delivers the back sides upside down; 180 degrees turns them upright. Each page can still be turned by hand. |
 | documents | Paper white | Output | on / off | on | `documents.paper_white` | Make the paper of each page pure white: the grey or cream tone of the scanned paper disappears, prints show no frame at the margin and use less ink. Very faint pencil lines may get lighter. |
 | photos | Colour | Basic | Color / Gray / Black and white (as offered by the scanner) | Color | `photos.colour` | Colour or grey for the photos. |
 | photos | Resolution | Basic | as offered by the scanner (dpi) | 600 dpi | `photos.resolution` | Dots per inch of the photo scan. 600 dpi keeps the detail of paper prints; 1200 dpi quadruples size and time, mostly without gain. |

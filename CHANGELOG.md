@@ -93,6 +93,10 @@ All notable changes are documented here. The format follows
 
 ### Fixed
 
+- Two-sided feeder scans showed every back side upside down (the Canon PIXMA
+  feeder delivers them so); the back sides are now turned by 180 degrees
+  (setting **Back sides** in the section Feeder; "as scanned" switches it
+  off).
 - Update dialog: a line of the update output that arrived in two pieces was
   shown as two lines (an unbuffered `print` writes text and newline
   separately); the dialog now waits for the end of the line.
