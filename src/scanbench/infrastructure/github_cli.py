@@ -9,15 +9,26 @@ from scanbench.infrastructure.shell import Shell
 WORKFLOW = "quality-gates"
 """Name of the CI workflow in ``.github/workflows/quality-gates.yml``."""
 
+GITHUB_ACTIONS_APP = 15368
+"""App id of GitHub Actions: a required check must come from it, not from anybody with write access."""
+
 PROTECTION = {
-    "required_status_checks": {"strict": True, "contexts": ["gates"]},
+    "required_status_checks": {
+        "strict": True,
+        "checks": [{"context": f"gates ({python})", "app_id": GITHUB_ACTIONS_APP}
+                   for python in ("3.12", "3.14")],
+    },
     "enforce_admins": True,
-    "required_pull_request_reviews": {"required_approving_review_count": 0},
+    "required_pull_request_reviews": None,
     "restrictions": None,
     "allow_force_pushes": False,
     "allow_deletions": False,
 }
-"""Branch protection of ``main`` and ``develop`` (see docs/developer/ci.md)."""
+"""Branch protection of ``main`` and ``develop`` (dev-conventions v23, see docs/developer/ci.md).
+
+No pull request is required: ``tools/release.sh`` pushes exactly the commit
+whose pull request passed the required checks.
+"""
 
 
 class GitHubCli:

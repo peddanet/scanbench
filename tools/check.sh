@@ -1,178 +1,258 @@
 #!/usr/bin/env bash
-# tools/check.sh -- the seven quality gates of scanbench, as numbered stages.
+# check.sh - the quality gates of scanbench (from templates/check.sh of dev-conventions v23).
 #
-# Usage: tools/check.sh [--fast] [--full] [--json FILE] [--only GATE]
-#   --fast       skip gate 6 (tests) while editing
-#   --full       print the complete tool output of every gate inline
-#   --json FILE  write a machine-readable summary (used by CI and scripts)
-#   --only GATE  run one gate: privacy|shell|format|lint|types|security|tests
+# Usage:  tools/check.sh [--fast] [--only GATE] [--yes]
 #
-# The same script runs locally, in the pre-push hook and in CI. It stops at
-# the first failing gate. The full output of every gate is kept in
-# .gates/<timestamp>/<n>-<gate>.log for drill-down.
-# A tree that passed all gates before (same Python, same packages) is not
-# checked in full again: only privacy and shell run; CHECK_FULL=1 forces a
-# full run, CI (CI=true) always runs in full. Memory: .git/checked-trees.
-# Privilege level: normal user; writes only below the repository directory.
+#   --fast       skip the gate "tests"
+#   --only GATE  run one gate only (CI: one step per gate)
+#   --yes        no question (TEST_WORKERS=ask becomes free)
+#   -h, --help   this text
+#
+# Parallel tests (pytest-xdist, a dev dependency): the gate "tests" runs on
+# TEST_WORKERS workers (bundle v22):
+#   free      threads minus the load of the last minute (rounded), at least
+#             1 - the default: other work on the machine keeps its share
+#   all       every thread, whatever else runs
+#   <number>  that many; 0 or 1 = one test after another
+#   ask       ask in a terminal: "N of M threads free (load L) - run the
+#             tests on N workers? [Y/n]" (no terminal or --yes: free)
+# The value comes from the environment (TEST_WORKERS, older CHECK_WORKERS),
+# else from ~/.config/dev-conventions/release.conf or
+# ~/.config/<tool>/release.conf (tools/answers.sh, if the project has it),
+# else free. CI (CI=true) uses all threads unless the environment sets it.
+# The time a question waits is written to $RELEASE_WAIT_FILE when
+# release.sh runs check.sh, so release.sh lists it apart from the gates.
+# Without pytest-xdist the tests run one after another, with a note.
+#
+# Gates, in this order: privacy, shell, format, lint, types, security, tests.
+# Every gate prints one result line (PASS / FAIL / SKIP, one fact, duration);
+# the first failing gate stops the run and shows the end of its output.
+# Exit code: 0 all passed, 1 a gate failed, 2 wrong usage or missing file.
+#
+# Adapted for scanbench: the gates check src, tests and tools; the
+# coverage settings (branch, at least 90 %) come from pyproject.toml; the
+# package hash of the check cache uses importlib.metadata instead of
+# "pip list" (a venv made by uv has no pip, and an empty list would hide
+# package changes). The check cache (every gate once per tree, bundle v23)
+# is part of the template. Needs tools/output.sh (from the bundle) next to
+# this script.
+# Runs as a normal user; it only reads the working copy.
 set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if [[ ! -f tools/output.sh ]]; then
+    echo "check.sh: tools/output.sh is missing - copy tools/output.sh of the dev-conventions bundle" >&2
+    exit 2
+fi
+# shellcheck source=tools/output.sh disable=SC1091  # path chosen at run time
+source tools/output.sh
+if [[ -f tools/answers.sh ]]; then
+    # shellcheck source=tools/answers.sh disable=SC1091  # path chosen at run time
+    source tools/answers.sh
+fi
 
-cd "$(dirname "$0")/.."
-
-# An active venv is used as it is; otherwise .venv of the project is
-# activated for this script only. CI has no .venv and installs directly.
 if [[ -z "${VIRTUAL_ENV:-}" && -f .venv/bin/activate ]]; then
     # shellcheck disable=SC1091  # path chosen at run time
     source .venv/bin/activate
-    echo "venv: .venv (activated for this check)"
+    detail "venv: .venv (activated for this check)"
 fi
 
 GATES=(privacy shell format lint types security tests)
-declare -A CMD=(
-  [privacy]="python3 tools/privacy_scan.py"
-  [shell]="shellcheck install.sh tools/*.sh .githooks/pre-push"
-  [format]="pycodestyle --max-line-length=100 src tests tools"
-  [lint]="pylint src tests tools"
-  [types]="mypy"
-  [security]="bandit -q -c pyproject.toml -r src"
-  [tests]="python3 -m pytest -q -p no:cacheprovider --cov=scanbench --cov-report=term"
-)
-declare -A TOOL=(
-  [privacy]="privacy_scan.py" [shell]="shellcheck" [format]="pycodestyle, 100 columns"
-  [lint]="pylint + docparams + mccabe" [types]="mypy --strict"
-  [security]="bandit" [tests]="pytest, branch coverage >= 90 %"
+declare -A ABOUT=(
+    [privacy]="tools/privacy_scan.py · files, paths, history"
+    [shell]="shellcheck"
+    [format]="pycodestyle · max line 120"
+    [lint]="pylint · 10.00/10, max line 120"
+    [types]="mypy --strict"
+    [security]="bandit"
+    [tests]="pytest + coverage · branch ≥ 90 %"
 )
 
-FAST=0; FULL=0; JSON=""; ONLY=""
+FAST=false
+ONLY=""
+YES=false
+XDIST=()
+WORKERS=1
 while (($#)); do
-  case "$1" in
-    --fast) FAST=1 ;;
-    --full) FULL=1 ;;
-    --json) JSON="${2:?--json needs a file}"; shift ;;
-    --only) ONLY="${2:?--only needs a gate}"; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
-    *) echo "unknown option: $1" >&2; exit 2 ;;
-  esac
-  shift
+    case "$1" in
+        --fast) FAST=true ;;
+        --only) ONLY="${2:-}"; shift ;;
+        --yes|-y) YES=true ;;
+        -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+        *) echo "check.sh: unknown argument $1" >&2; exit 2 ;;
+    esac
+    shift
 done
-if [[ -n "$ONLY" && -z "${CMD[$ONLY]:-}" ]]; then
-  echo "unknown gate: $ONLY (${GATES[*]})" >&2; exit 2
+if [[ -n "$ONLY" && -z "${ABOUT[$ONLY]:-}" ]]; then
+    echo "check.sh: unknown gate '$ONLY' - one of: ${GATES[*]}" >&2
+    exit 2
 fi
 
-# Colours only on a terminal; CI logs and files stay plain.
-if [[ -t 1 ]]; then G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; N=$'\e[0m'; else G=""; R=""; Y=""; N=""; fi
-LOGDIR=".gates/$(date +%Y-%m-%d_%H-%M-%S)"
-mkdir -p "$LOGDIR"
-RESULTS=()   # "n gate status seconds" per stage, for the JSON summary
-
-rule() { printf '%s\n' "==== $1 $(printf '=%.0s' $(seq 1 $((72 - ${#1}))))"; }
-
-# Print a short summary of a failed gate instead of the full output.
-summarize() {
-  local gate=$1 log=$2
-  case "$gate" in
-    lint)  grep -E 'rated at' "$log" | sed 's/^/       /' || true
-           grep -E '^[^ ]+:[0-9]+:[0-9]+: ' "$log" | head -n 10 | sed 's/^/       /' ;;
-    tests) grep -E '^(FAILED|ERROR)|TOTAL|Required test coverage|FAIL Required' "$log" \
-             | head -n 12 | sed 's/^/       /' || true ;;
-    *)     grep -v '^\s*$' "$log" | head -n 10 | sed 's/^/       /' ;;
-  esac
-  printf '       %d lines in total; full output: %s\n' "$(wc -l < "$log")" "$log"
+# --- the gates: each prints its own output; its last line is the fact -------------
+shell_scripts() {
+    local files=()
+    mapfile -t files < <(git ls-files 'install.sh' 'tools/*.sh' '.githooks/*')
+    ((${#files[@]})) || { echo "no shell scripts found"; return 1; }
+    shellcheck "${files[@]}"
+    echo "${#files[@]} scripts, no finding"
+}
+# workers - number of pytest workers (sets WORKERS; 1 = one after another)
+workers() {
+    local threads load free want from answer="" begin
+    threads="$(nproc)"
+    load="$(cut -d ' ' -f 1 /proc/loadavg)"
+    free="$(awk -v t="$threads" -v l="$load" 'BEGIN { f = t - int(l + 0.5); print (f < 1 ? 1 : f) }')"
+    want=free from=default
+    if [[ -n "${TEST_WORKERS:-}" ]]; then
+        want="$TEST_WORKERS" from="TEST_WORKERS"
+    elif [[ -n "${CHECK_WORKERS:-}" ]]; then
+        want="$CHECK_WORKERS" from="CHECK_WORKERS"
+    elif [[ -n "${CI:-}" ]]; then
+        want=all from="CI"
+    elif declare -F answers_load >/dev/null; then
+        answers_load || exit 2
+        # shellcheck disable=SC2153  # ANSWER is declared in tools/answers.sh
+        want="${ANSWER[TEST_WORKERS]}" from="${ANSWER_FROM[TEST_WORKERS]}"
+    fi
+    if [[ "$want" == ask ]]; then
+        if ! $YES && [[ -t 0 && -t 1 ]] && ((free > 1)); then
+            begin=$SECONDS
+            attention "$free of $threads threads free - run the tests on $free workers?"
+            read -r -p "  $free of $threads threads free (load $load) - run the tests on $free workers? [Y/n] " answer \
+                || answer=n
+            # release.sh lists the waiting apart from the duration of the gates
+            [[ -z "${RELEASE_WAIT_FILE:-}" ]] \
+                || printf '%s\ttest workers\n' "$((SECONDS - begin))" >>"$RELEASE_WAIT_FILE"
+            if [[ "$answer" =~ ^[nN]$ ]]; then want=1; else want=free; fi
+        else
+            want=free
+        fi
+    fi
+    case "$want" in
+        free) WORKERS=$free ;;
+        all) WORKERS=$threads ;;
+        *) [[ "$want" =~ ^[0-9]+$ ]] || { note "test workers '$want' ($from) is no number - one worker"; want=1; }
+           WORKERS=$((want > 1 ? want : 1)) ;;
+    esac
+    detail "tests: $WORKERS worker(s) - TEST_WORKERS=$want ($from); $free of $threads threads free (load $load)"
+    if ((WORKERS > 1)) && ! python3 -c 'import xdist' 2>/dev/null; then
+        note "pytest-xdist is not installed - the tests run one after another (.venv/bin/pip install -e '.[dev]')"
+        WORKERS=1
+    fi
+}
+run_gate() {
+    case "$1" in
+        privacy)  python3 tools/privacy_scan.py ;;
+        shell)    shell_scripts ;;
+        format)   pycodestyle --max-line-length=120 src tests tools && echo "no finding" ;;
+        lint)     pylint src tests tools ;;
+        types)    mypy ;;     # files and strict mode: pyproject.toml
+        security) bandit -q -c pyproject.toml -r src && echo "no finding" ;;
+        # branch coverage and the 90 % limit: pyproject.toml
+        tests)    python3 -m pytest -q -p no:cacheprovider --cov=scanbench --cov-report=term "${XDIST[@]}" ;;
+    esac
 }
 
-run_stage() {
-  local n=$1 gate=$2 log="$LOGDIR/$1-$2.log" start end secs status
-  start=$EPOCHREALTIME
-  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::group::[$n] $gate -- full output"
-  if ${CMD[$gate]} > "$log" 2>&1; then status=PASS; else status=FAIL; fi
-  [[ -n "${GITHUB_ACTIONS:-}" ]] && { cat "$log"; echo "::endgroup::"; }
-  end=$EPOCHREALTIME
-  secs=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }')
-  local colour=$G; [[ $status == FAIL ]] && colour=$R
-  printf -- '-- [%d] %-9s %-32s %s%s%s %6s s\n' "$n" "$gate" "${TOOL[$gate]}" \
-    "$colour" "$status" "$N" "$secs"
-  ((FULL)) && sed 's/^/       /' "$log"
-  [[ $status == FAIL && $FULL -eq 0 ]] && summarize "$gate" "$log"
-  RESULTS+=("$n $gate $status $secs")
-  [[ $status == PASS ]]
-}
-
-write_json() {
-  [[ -z "$JSON" ]] && return 0
-  {
-    printf '{"logdir": "%s", "stages": [' "$LOGDIR"
-    local sep="" n gate status secs
-    for r in "${RESULTS[@]}"; do
-      read -r n gate status secs <<< "$r"
-      printf '%s{"n": %d, "gate": "%s", "status": "%s", "seconds": %s}' \
-        "$sep" "$n" "$gate" "$status" "$secs"
-      sep=", "
-    done
-    printf ']}\n'
-  } > "$JSON"
-}
-
-# Check cache (dev-conventions template check-cache.sh). Key = tree of the
-# working copy (uncommitted and untracked files included, .gitignore
-# honoured) + Python version + hash of the installed packages.
-CHECKED="$(git rev-parse --git-dir)/checked-trees"
+# --- check cache: every gate once per tree (bundle v23) ---------------------------
+# A gate that passed for exactly this content (tree of the working copy, with
+# uncommitted and untracked files, .gitignore honoured), this Python and these
+# installed packages is skipped; after a stop the next run therefore starts at
+# the first gate that has not passed yet. A change of the code gives a new tree,
+# and every gate runs again. privacy and shell always run (the privacy scan
+# also reads commit messages and tags, which change without the tree).
+# Stored in .git/checked-gates (lines "<tree> py<version> deps-<hash> <gate>",
+# the last 500 kept); .git/checked-trees of bundles v7-v22 (whole runs) is
+# still read. CHECK_FULL=1 runs every gate; CI (CI=true) and --only never use
+# the cache. Without .git (unpacked archive) nothing is cached.
+GITDIR="$(git rev-parse --git-dir 2>/dev/null || echo .git)"
+CHECKED_GATES="$GITDIR/checked-gates"
+CHECKED_TREES="$GITDIR/checked-trees"
 check_key() {
-  local idx tree
-  idx="$(mktemp)"
-  cp "$(git rev-parse --git-dir)/index" "$idx" 2>/dev/null || true
-  tree="$(GIT_INDEX_FILE="$idx" git add -A >/dev/null 2>&1 \
-          && GIT_INDEX_FILE="$idx" git write-tree)" || tree=""
-  rm -f "$idx"
-  [[ -n "$tree" ]] || return 1
-  printf '%s py%s deps-%s\n' "$tree" \
-    "$(python3 -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')" \
-    "$(installed_packages | sha256sum | cut -c1-12)"
+    local idx tree
+    idx="$(mktemp)"
+    cp "$GITDIR/index" "$idx" 2>/dev/null || true
+    tree="$(GIT_INDEX_FILE="$idx" git add -A >/dev/null 2>&1 \
+            && GIT_INDEX_FILE="$idx" git write-tree)" || tree=""
+    rm -f "$idx"
+    [[ -n "$tree" ]] || return 1
+    printf '%s py%s deps-%s\n' "$tree" \
+        "$(python3 -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')" \
+        "$(installed_packages | sha256sum | cut -c1-12)"
 }
-# Installed distributions with versions. importlib.metadata instead of the
-# template's "pip list": a venv made by uv has no pip, and an empty list would
-# hide package changes.
+# installed_packages - installed distributions with versions (scanbench:
+# importlib.metadata instead of "pip list", see the head of this file)
 installed_packages() {
-  python3 -c 'import importlib.metadata as m
+    python3 -c 'import importlib.metadata as m
 print("\n".join(sorted(f"{d.name}=={d.version}" for d in m.distributions())))'
 }
+# gate_passed GATE - succeeds when GATE passed before for this key
+gate_passed() {
+    [[ -n "$KEY" ]] || return 1
+    if [[ -f "$CHECKED_GATES" ]] && grep -qxF "$KEY $1" "$CHECKED_GATES"; then return 0; fi
+    [[ -f "$CHECKED_TREES" ]] && grep -qxF "$KEY" "$CHECKED_TREES"
+}
+# gate_remember GATE - note that GATE passed for this key
+gate_remember() {
+    [[ -n "$KEY" ]] || return 0
+    { [[ -f "$CHECKED_GATES" ]] && tail -n 499 "$CHECKED_GATES"; echo "$KEY $1"; } >"$CHECKED_GATES.tmp"
+    mv "$CHECKED_GATES.tmp" "$CHECKED_GATES"
+}
 KEY=""
-if [[ "${CI:-}" != "true" && "${CHECK_FULL:-0}" != "1" && -z "$ONLY" ]]; then
-  KEY="$(check_key)" || KEY=""
+if [[ -z "$ONLY" && "${CI:-}" != "true" && "${CHECK_FULL:-0}" != "1" ]]; then
+    KEY="$(check_key)" || KEY=""
 fi
 
-T0=$EPOCHREALTIME
-rule "scanbench quality gates  $(date '+%Y-%m-%d %H:%M:%S')"
-failed=""
-for n in "${!GATES[@]}"; do
-  gate=${GATES[$n]}
-  if [[ -n "$ONLY" && "$gate" != "$ONLY" ]]; then continue; fi
-  if [[ -n "$failed" ]]; then
-    printf -- '-- [%d] %-9s %s\n' "$n" "$gate" "${Y}skipped${N} (stopped at first failure)"
-    continue
-  fi
-  if [[ $gate == tests && $FAST -eq 1 ]]; then
-    printf -- '-- [%d] %-9s %s\n' "$n" "$gate" "${Y}skipped${N} (--fast)"
-    continue
-  fi
-  run_stage "$n" "$gate" || failed="[$n] $gate"
-  # After privacy and shell: a tree known to pass needs no further gates.
-  if [[ $gate == shell && -z "$failed" && -n "$KEY" && -f "$CHECKED" ]] \
-       && grep -qxF "$KEY" "$CHECKED"; then
-    printf '\nThis tree passed all gates before (%s).\n' "${KEY%% *}"
-    printf 'format, lint, types, security and tests skipped - CHECK_FULL=1 forces them.\n\n'
-    write_json
-    rule "RESULT: ${G}PASS${N} (known tree), ${#RESULTS[@]} stage(s) run"
-    exit 0
-  fi
+# --- run ---------------------------------------------------------------------------
+START=$SECONDS
+LOG="$(mktemp)"
+trap 'rm -f "$LOG"' EXIT
+selected=("${GATES[@]}")
+[[ -z "$ONLY" ]] || selected=("$ONLY")
+title "Quality gates"
+n=0 failed="" passed=0 skipped=0 reused=0
+for gate in "${selected[@]}"; do
+    n=$((n + 1))
+    stage "[$n/${#selected[@]}] $gate" "${ABOUT[$gate]}"
+    if $FAST && [[ "$gate" == tests ]]; then
+        skip "tests" "--fast"
+        skipped=$((skipped + 1))
+        continue
+    fi
+    if [[ "$gate" != privacy && "$gate" != shell ]] && gate_passed "$gate"; then
+        skip "$gate" "passed before for this tree"
+        skipped=$((skipped + 1)) reused=$((reused + 1))
+        continue
+    fi
+    if [[ "$gate" == tests ]]; then
+        workers
+        XDIST=()
+        # loadscope: the tests of one class (or module) stay on one worker
+        ((WORKERS == 1)) || XDIST=(-n "$WORKERS" --dist loadscope)
+    fi
+    begin=$SECONDS code=0
+    if [[ "$gate" == tests ]]; then
+        run_gate "$gate" 2>&1 | tee "$LOG" || code=${PIPESTATUS[0]}
+    else
+        run_gate "$gate" >"$LOG" 2>&1 || code=$?
+    fi
+    fact="$(grep -v '^[[:space:]]*$' "$LOG" | tail -n 1 | cut -c 1-44)"
+    if ((code == 0)); then
+        pass "${fact:-$gate}" "$((SECONDS - begin)) s"
+        passed=$((passed + 1))
+        [[ "$gate" == privacy || "$gate" == shell ]] || gate_remember "$gate"
+    else
+        fail "$gate" "$((SECONDS - begin)) s"
+        [[ "$gate" == tests ]] || tail -n 30 "$LOG" | while IFS= read -r line; do detail "$line"; done
+        failed="$gate"
+        break
+    fi
 done
-write_json
-TOTAL=$(awk -v a="$T0" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.1f", b - a }')
-if [[ -n "$failed" ]]; then
-  rule "RESULT: ${R}FAIL${N} at $failed, ${#RESULTS[@]} stage(s) run, $TOTAL s"
-  exit 1
+
+title "Result"
+((reused == 0)) || note "$reused gate(s) passed before for this tree (${KEY%% *}); CHECK_FULL=1 runs them again"
+if [[ -z "$failed" ]]; then
+    info "${G}${B}DONE${X}  $passed passed, $skipped skipped  $(ts "$((SECONDS - START)) s")"
+    exit 0
 fi
-# Only a full run is remembered; the last 50 entries are kept.
-if [[ -n "$KEY" && $FAST -eq 0 ]]; then
-  { [[ -f "$CHECKED" ]] && tail -n 49 "$CHECKED"; echo "$KEY"; } > "$CHECKED.tmp"
-  mv "$CHECKED.tmp" "$CHECKED"
-fi
-rule "RESULT: ${G}PASS${N}, ${#RESULTS[@]} stage(s) run, $TOTAL s"
+info "${R}${B}FAILED${X}  gate $failed  $(ts "$((SECONDS - START)) s")"
+note "nothing was changed; fix the finding and run tools/check.sh again - gates that passed for an unchanged tree are skipped"
+exit 1

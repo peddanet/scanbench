@@ -4,20 +4,21 @@ Back to: [Developer documentation](README.md) · [Documentation home](../README.
 
 `tools/check.sh` is the only definition of the gates. The pre-push hook and
 the CI call the same script, so a green local run predicts a green CI run.
-The seven gates and the staged output follow the projects mediatools and
-patreon-downloader of the same author and the dev-conventions handover v8.
+The script is `templates/check.sh` of the dev-conventions bundle v23 with the
+project parts filled in; the console look comes from the shared library
+`tools/output.sh`, the same in every project of the author.
 
 ## The seven gates
 
 | Stage | Gate | Tool | Pass condition | Configured in |
 |---|---|---|---|---|
-| [0] | privacy | `tools/privacy_scan.py` (rules as in mediatools) | no deny-list term (whole words) in tracked files, paths, PDF text, commit messages, tag annotations, identities; every author, committer and tagger uses a no-reply address or is allow-listed | local deny and allow list (below) |
-| [1] | shell | shellcheck | no finding in `install.sh`, `tools/*.sh`, `.githooks/pre-push` | per-line `# shellcheck disable=SCxxxx  # <reason>` only |
-| [2] | format | pycodestyle | PEP 8, 100 columns | `tools/check.sh` |
-| [3] | lint | pylint + docparams + mccabe | score 10.00/10 for `src`, `tests`, `tools` | `[tool.pylint.*]` |
-| [4] | types | mypy | `--strict`, no error | `[tool.mypy]` |
-| [5] | security | bandit | no finding (B404, B603 skipped: argument lists, no shell) | `[tool.bandit]` |
-| [6] | tests | pytest + pytest-cov + pytest-qt | all pass; branch coverage >= 90 %, precision 2; `ResourceWarning` is an error | `[tool.pytest.ini_options]`, `[tool.coverage.*]` |
+| 1 | privacy | `tools/privacy_scan.py` (rules as in mediatools) | no deny-list term (whole words) in tracked files, paths, PDF text, commit messages, tag annotations, identities; every author, committer and tagger uses a no-reply address or is allow-listed | local deny and allow list (below) |
+| 2 | shell | shellcheck | no finding in `install.sh`, `tools/*.sh`, `.githooks/pre-push` | per-line `# shellcheck disable=SCxxxx  # <reason>` only |
+| 3 | format | pycodestyle | PEP 8, 120 columns | `tools/check.sh` (pycodestyle reads no `pyproject.toml`) |
+| 4 | lint | pylint + docparams + mccabe | score 10.00/10 for `src`, `tests`, `tools`, 120 columns; the byte-identical bundle files are not linted here | `[tool.pylint.*]` |
+| 5 | types | mypy | `--strict`, no error | `[tool.mypy]` |
+| 6 | security | bandit | no finding (B404, B603 skipped: argument lists, no shell) | `[tool.bandit]` |
+| 7 | tests | pytest + pytest-cov + pytest-qt | all pass; branch coverage >= 90 %, precision 2; `ResourceWarning` is an error; parallel with pytest-xdist | `[tool.pytest.ini_options]`, `[tool.coverage.*]` |
 
 shellcheck is a system package (`sudo` because apt writes below `/usr`):
 
@@ -49,62 +50,131 @@ checks the isolation itself.
 ## Running
 
 ~~~bash
-tools/check.sh                 # all gates
-tools/check.sh --fast          # skip [6] tests while editing
-tools/check.sh --only lint     # one gate
-tools/check.sh --full          # complete tool output inline
-tools/check.sh --json g.json   # machine-readable summary
-CHECK_FULL=1 tools/check.sh    # full run even for a known tree
+tools/check.sh                    # all gates
+tools/check.sh --fast             # skip the tests while editing
+tools/check.sh --only lint        # one gate (never cached)
+CHECK_FULL=1 tools/check.sh       # run every gate, ignore the cache
+TEST_WORKERS=1 tools/check.sh     # tests serial
+NO_COLOR=1 tools/check.sh         # plain text
 ~~~
 
 Normal user. The script activates the project's `.venv` itself if no venv is
 active (and says so); instructions therefore do not start with
-`source .venv/bin/activate`. It writes only below the repository:
-`.gates/<timestamp>/<n>-<gate>.log` (ignored by git) and
-`.git/checked-trees`.
+`source .venv/bin/activate`. It writes only `.git/checked-gates` below the
+repository. A failing gate shows the last 30 lines of its output; there is no
+log folder and no JSON report any more (`--full`, `--json` and `.gates/` of
+0.3 are gone).
 
-## Each tree is checked in full once
+## Each gate once per tree
 
-After a complete green run (no `--fast`, no `--only`) `check.sh` stores a key
-in `.git/checked-trees`: the tree of the working copy (uncommitted and
-untracked files included, `.gitignore` honoured), the Python version and a
-hash of the installed packages. When the same key comes again, only
-`privacy` and `shell` run - the privacy scan also reads commit messages and
-tags, which change without the tree - and the script says what it skipped:
+Every passed gate is noted in `.git/checked-gates` with a key: the tree of
+the working copy (uncommitted and untracked files included, `.gitignore`
+honoured), the Python version, a hash of the installed packages and the gate.
+The next run skips a gate whose key is known:
 
 ~~~text
-This tree passed all gates before (4b825dc642cb6eb9a060e54bf8d69288fbee4904).
-format, lint, types, security and tests skipped - CHECK_FULL=1 forces them.
+  – SKIP  format  passed before for this tree
 ~~~
 
-Reason: a release and the pre-push hook call `check.sh` several times for
-the same code. `CHECK_FULL=1` forces a full run; CI (`CI=true`) always runs
-in full. The last 50 keys are kept. Source: dev-conventions template
-`templates/check-cache.sh`.
+So a stopped or failed run continues at the first gate not passed; any change
+of the code is a new tree and runs all gates again. `privacy` and `shell`
+always run (the privacy scan also reads commit messages and tags, which
+change without the tree). `CHECK_FULL=1` runs all gates; CI (`CI=true`) and
+`--only` never use the cache. Until 0.3 a whole tree was cached in
+`.git/checked-trees`; that file is no longer read and can be deleted.
+
+## Parallel tests
+
+The tests run with pytest-xdist (`-n N --dist loadscope`, one module per
+worker). The number of workers comes from `TEST_WORKERS` (also
+`CHECK_WORKERS`), else from the answer files below, else `free`:
+
+| Value | Workers |
+|---|---|
+| `free` (default) | threads of the machine minus the rounded 1-minute load, at least 1 - other work keeps its share |
+| `all` | all threads |
+| a number | that many; `1` = serial |
+| `ask` | ask in a terminal |
+
+CI uses all threads of the runner. Without pytest-xdist the tests run serial
+with a note. Tests that wait for the GUI or a child process wait for a
+condition with a time limit, never for a fixed time; `tests/gui_helpers.idle`
+waits until the background jobs and their result callbacks are done.
+
+## Answers given in advance
+
+`tools/answers.sh` reads the answers of `tools/check.sh` and
+`tools/release.sh` from `~/.config/dev-conventions/release.conf`, then
+`~/.config/scanbench/release.conf` (sample `examples/release.conf.sample`;
+keys `RELEASE_NOW`, `MERGE_ONLY`, `PUBLISH`, `INSTALL`, `TEST_WORKERS`). The
+files are read, never executed; a wrong key or value stops with exit status 2
+and names file and line. Every run prints the answers it uses at its start.
+
+## Shared files of the dev-conventions bundle
+
+`tools/output.sh`, `tools/answers.sh`, `tools/same-code.sh`,
+`tools/review.sh`, `tools/release.sh`, `tools/pytest_progress.py`,
+`tools/bundle_tests.py`, `tests/test_release_tools.py`, `tests/test_review.py`
+and `examples/release.conf.sample` are byte-identical copies of bundle v23 and
+are never edited here. `tools/bundle.sha256` lists them; while all match, the
+plugin `bundle_tests` skips their tests (`CHECK_BUNDLE_TESTS=1` runs them).
+Check by hand:
+
+~~~bash
+sha256sum -c tools/bundle.sha256
+~~~
+
+Review a branch with `tools/review.sh develop feature/<name>` (Beyond Compare
+on real files instead of `git difftool`).
 
 ## Output
 
-Each gate is a numbered stage with PASS or FAIL and its duration. A failing
-gate prints a short summary (for lint: score and the first findings) and the
-path of its full log; the remaining gates are shown as skipped. Real output of
-a failing run during development of 0.1.0 (six gates at that time, before `shell`):
+One block per run: a numbered stage per gate, one result line with a fact
+and the duration, a progress bar for the tests, and a result block. Real
+output of a run on Python 3.13 (coverage table shortened):
 
 ~~~text
-==== scanbench quality gates  2026-11-11 01:58:27 ============================
--- [0] privacy   privacy_scan.py                  PASS    0.0 s
--- [1] format    pycodestyle, 100 columns         PASS    0.1 s
--- [2] lint      pylint + docparams + mccabe      PASS   12.3 s
--- [3] types     mypy --strict                    FAIL    3.0 s
-       tests/unit/test_cli.py:122: error: "append" of "list" does not return a value
-       Found 1 error in 1 file (checked 26 source files)
-       2 lines in total; full output: .gates/2026-11-11_01-58-27/3-types.log
--- [4] security  skipped (stopped at first failure)
--- [5] tests     skipped (stopped at first failure)
-==== RESULT: FAIL at [3] types, 4 stage(s) run, 15.5 s =======================
+══ Quality gates ═══════════════════════════════════════════════════════
+
+▶ [1/7] privacy tools/privacy_scan.py · files, paths, history
+  ✔ PASS  privacy scan: 6 term(s), 0 allowed phrase(s) 0 s
+
+▶ [2/7] shell shellcheck
+  ✔ PASS  8 scripts, no finding                        2 s
+
+▶ [3/7] format pycodestyle · max line 120
+  ✔ PASS  no finding                                   1 s
+
+▶ [4/7] lint pylint · 10.00/10, max line 120
+  ✔ PASS  Your code has been rated at 10.00/10 (previo 25 s
+
+▶ [5/7] types mypy --strict
+  ✔ PASS  Success: no issues found in 164 source files 0 s
+
+▶ [6/7] security bandit
+  ✔ PASS  no finding                                   1 s
+
+▶ [7/7] tests pytest + coverage · branch ≥ 90 %
+  tests: 2 worker(s) - TEST_WORKERS=2 (TEST_WORKERS); 1 of 2 threads free (load 0.62)
+
+  ███████████████░░░░░░░░░░░░░░░  50 %  155/309   11.5 s  tests/unit/test_frame_edit.py
+  ██████████████████████████████ 100 %  309/309   19.7 s  tests/unit/test_isolation.py
+
+  Slowest tests:
+    3.41 s  tests/gui/test_gui.py::test_run_gui_helper
+  ...
+TOTAL                                                5208     69    930     58  97.80%
+Required test coverage of 90.0% reached. Total coverage: 97.80%
+260 passed, 49 skipped in 20.71s
+  ✔ PASS  260 passed, 49 skipped in 20.71s             21 s
+
+══ Result ══════════════════════════════════════════════════════════════
+  DONE  7 passed, 0 skipped  50 s
 ~~~
 
-In GitHub Actions the full output of each gate is additionally printed inside
-a collapsible log group.
+Colours are used in a terminal or with `FORCE_COLOR`, never with `NO_COLOR`.
+The update dialog of the GUI reads the stage and result lines to show its
+progress.
 
 ## Privacy gate: deny list and allow list
 
@@ -136,14 +206,15 @@ Matching rules:
 * Binary files are skipped; PDF text is extracted with `pdftotext` (package
   `poppler-utils`), otherwise the PDF is reported as not scanned.
 
-Create both lists from the samples (normal user; `cp -n` never overwrites an
-existing list, `chmod 600` makes them readable for you only), then replace
-the invented entries by your own:
+Create both lists from the samples (normal user; `cp --update=none` never
+overwrites an existing list - unlike `cp -n` it neither warns nor fails with
+coreutils 9.2 and later; `chmod 600` makes them readable for you only), then
+replace the invented entries by your own:
 
 ~~~bash
 mkdir -p ~/.config/scanbench/privacy && \
-cp -n examples/privacy/denylist.sample.txt ~/.config/scanbench/privacy/denylist.txt && \
-cp -n examples/privacy/allowlist.sample.txt ~/.config/scanbench/privacy/allowlist.txt && \
+cp --update=none examples/privacy/denylist.sample.txt ~/.config/scanbench/privacy/denylist.txt && \
+cp --update=none examples/privacy/allowlist.sample.txt ~/.config/scanbench/privacy/allowlist.txt && \
 chmod 600 ~/.config/scanbench/privacy/denylist.txt ~/.config/scanbench/privacy/allowlist.txt
 ~~~
 

@@ -19,53 +19,23 @@ Back to: [Developer documentation](README.md) · [Documentation home](../README.
 | Branch | Purpose | From | Into |
 |---|---|---|---|
 | `main` | released states only, each tagged | -- | -- |
-| `develop` | integration | `main` | `main` via release branch |
-| `feature/<name>` | one feature or fix | `develop` | `develop` (pull request) |
-| `release/X.Y.Z` | version, changelog, documentation | `develop` | `main` (pull request) |
-| `hotfix/X.Y.Z` | urgent fix of a release | `main` | `main` and `develop` |
+| `develop` | integration | `main` | `main` (release) |
+| `feature/<name>` | one feature or fix | `develop` | `develop` (rebase, `--no-ff`) |
+| `hotfix/<name>` | urgent fix of a release, always a patch | `main` | `main` and `develop` |
 
-Merges keep all commits (merge commits); squash and rebase merging are
-disabled on GitHub. The integrator (repository owner) merges and tags.
+There are no release branches any more (until 0.3: `release/X.Y.Z` by
+hand); `tools/release.sh` builds a release on `develop` or on the hotfix
+branch and changes `main` and `develop` only through its checked push.
+Merges keep all commits; squash and rebase merging are disabled on GitHub.
 
-## Feature cycle
+## Feature cycle and release
 
-~~~bash
-git switch develop && git pull --ff-only && git switch -c feature/NAME
-tools/check.sh
-git push -u origin feature/NAME
-pr=$(gh pr create --base develop --fill)
-sleep 30 && gh pr checks "$pr" --watch && gh pr merge "$pr" --merge --delete-branch \
-  && git switch develop && git pull --ff-only
-~~~
-
-`pr=$(...)` keeps the URL of the new pull request; `sleep 30` gives GitHub
-time to register the checks, otherwise `--watch` reports "no checks". All
-commands as normal user; `gh` acts with your GitHub login.
-
-## Feature release
-
-~~~bash
-git switch develop && git pull --ff-only && git switch -c release/X.Y.Z
-# set __version__, move [Unreleased] to "## [X.Y.Z] - YYYY-MM-DD", update docs
-tools/check.sh && git commit -am "Release X.Y.Z" && git push -u origin release/X.Y.Z
-pr=$(gh pr create --base main --title "Release X.Y.Z" --fill)
-sleep 30 && gh pr checks "$pr" --watch && gh pr merge "$pr" --merge --delete-branch
-~~~
-
-Tag and back-merge:
-
-~~~bash
-git switch main && git pull --ff-only \
-  && grep -q '^__version__ = "X.Y.Z"$' src/scanbench/__init__.py \
-  && git tag -a vX.Y.Z -m "scanbench X.Y.Z" && git push origin vX.Y.Z
-git switch develop && pr=$(gh pr create --base develop --head main \
-  --title "Merge release X.Y.Z into develop" --body "Back-merge of release X.Y.Z.") \
-  && sleep 30 && gh pr checks "$pr" --watch && gh pr merge "$pr" --merge \
-  && git pull --ff-only
-~~~
-
-The `grep -q` guard makes the tag impossible if the version line does not
-match.
+Done by `tools/release.sh`, described with all commands in
+[CONTRIBUTING, Integrating and releasing](../../CONTRIBUTING.md#integrating-and-releasing-toolsreleasesh).
+In short: one pull request per published commit runs the required checks
+`gates (3.12)` and `gates (3.14)` once; that exact commit is pushed to
+`main`/`develop` with the tag; the tag run only checks that the tag is on
+`main` and equals `__version__`.
 
 ## Patch delivery and `scanbench update`
 
@@ -108,12 +78,12 @@ simplification for a single maintainer.
 | parallel runs | prevented by an exclusive lock on `~/.local/state/scanbench/update.lock` |
 | after the update | newest release installed into its own venv, link switched, archives moved to `<release dir>/releases` |
 
-The equivalent manual commands are the feature-release and tag blocks above.
+The patch delivery described here is the flow of 0.3 (`BASE`, hotfix per delivery). It is replaced by the
+two-step update of dev-conventions v23 (`patch.info`, `tools/release.sh`, `--resume`/`--abandon`) in a following change.
 
 ## First publication: `scanbench publish`
 
 Once, on a fresh clone with the first patch series applied: gates, `gh repo
 create`, push `main` and `develop`, merge commits only, first CI run on
-`develop` (registers the check `gates`), branch protection, tag on `main`,
-installation. Manual equivalent: [CI, branch protection](ci.md#branch-protection)
-and the tag block above.
+`develop` (registers the checks `gates (3.12)` and `gates (3.14)`), branch protection, tag on `main`,
+installation. Manual equivalent: [CI, branch protection](ci.md#branch-protection).
