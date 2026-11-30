@@ -12,9 +12,10 @@ Two steps, as in dev-conventions (chapter "Update command"):
 """
 
 import tempfile
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from scanbench.application.release_context import ReleaseContext
@@ -67,6 +68,51 @@ class UpdateTools:
     lock: AbstractContextManager[object]
     own_version: Version
     repo_url: str = ""
+    clock: Callable[[], float] = time.monotonic
+
+
+@dataclass
+class UnitResults:
+    """Outcome of every archive of a run (dev-conventions rule 12, work in units).
+
+    Attributes:
+        done: Branches applied and released or merged.
+        applied_before: Branches whose result was already on ``origin``.
+        skipped: Branches the user did not want.
+        failed: Branches whose run stopped.
+        started: Clock value at the start of the run.
+    """
+
+    done: list[str] = field(default_factory=list)
+    applied_before: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    started: float = 0.0
+
+    def line(self, now: float) -> str:
+        """Return the result line of the run.
+
+        Args:
+            now: Current clock value.
+
+        Returns:
+            E.g. ``Result: 1 done, 1 applied before, 0 skipped, 0 failed - 05:12 total``.
+        """
+        return (f"Result: {len(self.done)} done, {len(self.applied_before)} applied before, "
+                f"{len(self.skipped)} skipped, {len(self.failed)} failed - {minutes(now - self.started)} total")
+
+
+def minutes(seconds: float) -> str:
+    """Format a duration as ``mm:ss``.
+
+    Args:
+        seconds: Duration.
+
+    Returns:
+        E.g. ``05:12``.
+    """
+    whole = int(seconds)
+    return f"{whole // 60:02d}:{whole % 60:02d}"
 
 
 class UpdateService:
@@ -84,8 +130,7 @@ class UpdateService:
         self._tools = tools
         self._options = options
         self._in_release = False
-        self.applied: list[str] = []
-        self.applied_before: list[str] = []
+        self.results = UnitResults()
 
     @property
     def _clone(self) -> bool:
@@ -136,8 +181,10 @@ class UpdateService:
         progress, finder = self._ctx.progress, self._tools.finder
         # the summary line is read by the progress bar of the update dialog
         progress.info("pending: " + (", ".join(a.branch for a in pending) or "none"))
-        for archive in pending:
-            progress.info(f"  pending  {archive.branch:<36} {archive.path.name}")
+        if pending:
+            progress.info(f"Applying {len(pending)} patch archive(s) from {finder.folder}, oldest first:")
+        for number, archive in enumerate(pending, 1):
+            progress.info(f"  {number}. {archive.branch:<36} {archive.path.name}")
         for path in finder.stale(installed):
             progress.info(f"  stale    {path.name}")
         for path in finder.refused(installed):
@@ -212,36 +259,50 @@ class UpdateService:
             self._tools.script.run("--merge-only", "--yes")
         self._in_release = False
 
-    def _one(self, archive: PatchArchive) -> bool:
-        """Apply and release one archive.
+    def _one(self, archive: PatchArchive, number: int, total: int) -> bool:
+        """Apply and release one archive and end it with one result line.
 
         Args:
             archive: The archive.
+            number: Its number in the run.
+            total: Number of archives of the run.
 
         Returns:
             True if the archive ended in a release (then the run stops).
+
+        Raises:
+            UpdateError: If a guard, ``git am`` or ``tools/release.sh`` fails.
         """
-        ctx = self._ctx
-        with tempfile.TemporaryDirectory(prefix="scanbench-patch.") as tmp:
-            info, patches = ArchiveFinder.unpack(archive, Path(tmp))
-            ctx.progress.step(f"{archive.branch} from {info.base}, release: {info.release}")
-            ctx.progress.info(info.message)
-            ctx.git.fetch()
-            if info.tree and ctx.git.work.has_tree_in_history(f"origin/{info.base}", info.tree):
-                ctx.progress.info(f"already applied: {info.branch}")
-                self._file_away(archive.path, archive.stored_name)
-                self.applied_before.append(info.branch)
-                return False
-            question = f"apply and publish as {info.release}" if info.releases else \
-                f"merge into {info.base} (no release)"
-            if not self._options.yes and not self._tools.confirm(f"{info.branch} {question}? [y/N] "):
-                ctx.progress.info(f"skipped: {info.branch}")
-                return False
-            self._guard_base(info)
-            self._apply(info, patches)
-        self._release(info)
+        ctx, results, begin = self._ctx, self.results, self._tools.clock()
+        try:
+            with tempfile.TemporaryDirectory(prefix="scanbench-patch.") as tmp:
+                info, patches = ArchiveFinder.unpack(archive, Path(tmp))
+                ctx.progress.step(f"Archive {number}/{total}  {archive.branch} from {info.base}, "
+                                  f"release: {info.release}")
+                ctx.progress.info(info.message)
+                ctx.git.fetch()
+                if info.tree and ctx.git.work.has_tree_in_history(f"origin/{info.base}", info.tree):
+                    self._file_away(archive.path, archive.stored_name)
+                    ctx.progress.info(f"done: already applied: {info.branch} (filed away, no question)")
+                    results.applied_before.append(info.branch)
+                    return False
+                question = f"apply and publish as {info.release}" if info.releases else \
+                    f"merge into {info.base} (no release)"
+                if not self._options.yes and not self._tools.confirm(f"{info.branch} {question}? [y/N] "):
+                    ctx.progress.info(f"skipped: {info.branch} (answered no; the archive stays)")
+                    results.skipped.append(info.branch)
+                    return False
+                self._guard_base(info)
+                self._apply(info, patches)
+            self._release(info)
+        except UpdateError as exc:
+            ctx.progress.info(f"failed: {archive.branch}: {exc} - {minutes(self._tools.clock() - begin)}")
+            results.failed.append(archive.branch)
+            raise
         self._file_away(archive.path, archive.stored_name)
-        self.applied.append(info.branch)
+        outcome = f"released as {info.release}" if info.releases else f"merged into {info.base}"
+        ctx.progress.info(f"done: {info.branch} {outcome} - {minutes(self._tools.clock() - begin)}")
+        results.done.append(info.branch)
         return info.releases
 
     def _step2(self, installed: Version) -> None:
@@ -267,7 +328,7 @@ class UpdateService:
             if not ctx.git.work.is_clean():
                 raise UpdateError(f"uncommitted changes in {ctx.git.root}")
         for number, archive in enumerate(pending, 1):
-            if self._one(archive):
+            if self._one(archive, number, len(pending)):
                 if number < len(pending):
                     ctx.progress.info("further archives: run 'scanbench update' again")
                 break
@@ -292,9 +353,11 @@ class UpdateService:
         Returns:
             What was applied, applied before, or nothing.
         """
-        parts = [f"applied: {', '.join(self.applied)}" if self.applied else "no patch applied"]
-        if self.applied_before:
-            parts.append(f"applied before: {', '.join(self.applied_before)}")
+        results = self.results
+        parts = [results.line(self._tools.clock())]
+        parts.append(f"applied: {', '.join(results.done)}" if results.done else "no patch applied")
+        if results.applied_before:
+            parts.append(f"applied before: {', '.join(results.applied_before)}")
         return "; ".join(parts)
 
     def run(self) -> int:
@@ -305,6 +368,7 @@ class UpdateService:
         """
         progress = self._ctx.progress
         progress.header("scanbench update")
+        self.results.started = self._tools.clock()
         try:
             with self._tools.lock:
                 if self._options.release_state:
@@ -314,7 +378,7 @@ class UpdateService:
                         return 0
                 self._step2(self._step1())
         except UpdateError as exc:
-            progress.summary(f"FAILED: {exc}")
+            progress.summary(f"FAILED: {exc}; {self.results.line(self._tools.clock())}")
             if self._in_release:
                 progress.info("the archive stays in the download folder; after a fix outside the code: "
                               "scanbench update --resume; to undo the local release: scanbench update --abandon")

@@ -19,6 +19,7 @@ PROTECTION = {
                    for python in ("3.12", "3.14")],
     },
     "enforce_admins": True,
+    "required_linear_history": False,
     "required_pull_request_reviews": None,
     "restrictions": None,
     "allow_force_pushes": False,

@@ -115,7 +115,7 @@ and names file and line. Every run prints the answers it uses at its start.
 `tools/output.sh`, `tools/answers.sh`, `tools/same-code.sh`,
 `tools/review.sh`, `tools/release.sh`, `tools/pytest_progress.py`,
 `tools/bundle_tests.py`, `tests/test_release_tools.py`, `tests/test_review.py`
-and `examples/release.conf.sample` are byte-identical copies of bundle v23 and
+and `examples/release.conf.sample` are byte-identical copies of bundle v23 (unchanged in v24) and
 are never edited here. `tools/bundle.sha256` lists them; while all match, the
 plugin `bundle_tests` skips their tests (`CHECK_BUNDLE_TESTS=1` runs them).
 Check by hand:

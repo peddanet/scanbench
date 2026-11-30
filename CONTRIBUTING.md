@@ -47,7 +47,7 @@ release moves its files once (user guide, section 2.3). The privacy scan
 still reads the older name `~/.config/scanbench/privacy/deny.txt`, with a
 hint to rename it.
 
-**Deviation from dev-conventions (v8 to v23), on purpose:** the conventions
+**Deviation from dev-conventions (v8 to v24), on purpose:** the conventions
 install into one venv,
 `~/.local/share/<tool>/venv/`. scanbench keeps one venv per release,
 `~/.local/share/scanbench/venvs/X.Y.Z`, with `venv` as a link to the active
@@ -80,7 +80,7 @@ Settings > Social preview.
 
 All steps run as a normal user; `gh` acts with your GitHub login
 (`gh auth login` once). `tools/release.sh` (GitHub variant of the
-dev-conventions bundle v23) looks at the current branch and does what fits
+dev-conventions bundle, unchanged since v23) looks at the current branch and does what fits
 it; the quality gates always run before anything is pushed, and nothing is
 pushed or installed without a question.
 
@@ -102,6 +102,33 @@ exactly that commit to `main` and `develop` together with the tag
 (`git push --atomic`, never forced); `tools/same-code.sh` confirms that
 `main`, `develop` and the tag are bit-identical. Then it asks before
 `./install.sh vX.Y.Z`.
+
+### Branches and their transitions (dev-conventions v24)
+
+| Transition | Method | Who |
+|---|---|---|
+| `feature/<name>` -> `develop` | rebase onto `develop`, then a merge commit (`--no-ff`) | the owner of the branch, through `tools/release.sh` |
+| `develop` -> `main` (release) | merge commit with the subject `scanbench X.Y.Z: <message>`, tag on it | `tools/release.sh` |
+| `main` -> `develop` after a release | fast-forward | `tools/release.sh` |
+| `hotfix/<name>` -> `main` | merge commit | `tools/release.sh` |
+| `main` -> `develop` after a hotfix | fast-forward if `develop` holds nothing new, else a merge commit | `tools/release.sh` |
+
+- **One owner per feature branch.** A rebase rewrites the branch; two people
+  on one feature branch would pull the ground from under each other.
+- **Keep it current by rebase, never by merge:**
+  `git fetch origin && git rebase origin/develop` while working and once more
+  before the pull request. `develop` is never merged into a feature branch,
+  also not with GitHub's "Update branch" button (only "Update with rebase").
+- After a rebase push **your own feature branch** with
+  `git push --force-with-lease` (it overwrites the branch on the server only
+  if nobody else changed it meanwhile). `main` and `develop` are never pushed
+  with force; the branch protection refuses it.
+- `main` and `develop` are only fast-forwarded locally:
+  `git switch develop && git pull --ff-only`. A `git pull` that merges, after
+  a commit made by hand on `develop`, produces a **foxtrot merge**: the
+  first-parent line of `develop` then runs through the local commit and
+  `git log --first-parent`, `git revert -m 1` and `git bisect --first-parent`
+  see a different history. Hence: no commits by hand on `main` or `develop`.
 
 ### Feature (normal case)
 

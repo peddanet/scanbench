@@ -1,6 +1,5 @@
 # Sample of the saved defaults (layer DEFAULT). Real file:
 #   $XDG_CONFIG_HOME/scanbench/settings.toml  (default ~/.config/scanbench/)
-#   or $SCANBENCH_HOME/config/settings.toml
 # It holds every option with its built-in value; tests/unit/test_examples.py
 # keeps it in step with src/scanbench/domain/settings_schema.py.
 # Options: user guide, section "Settings".

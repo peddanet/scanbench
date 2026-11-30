@@ -7,7 +7,7 @@ workflow name `quality-gates`.
 
 ## What runs when
 
-Every tree is gated once (dev-conventions v23, `templates/ci.yml`):
+Every tree is gated once (dev-conventions v23/v24, `templates/ci.yml`):
 
 ~~~mermaid
 flowchart LR
@@ -65,6 +65,7 @@ gh api -X PUT "repos/peddanet/scanbench/branches/$branch/protection" --input - <
     ]
   },
   "enforce_admins": true,
+  "required_linear_history": false,
   "required_pull_request_reviews": null,
   "restrictions": null,
   "allow_force_pushes": false,
@@ -79,8 +80,17 @@ done
 | `checks` | both pull-request jobs must be green; `app_id` 15368 is GitHub Actions - with any source, anybody with write access could set the status by hand |
 | `strict` | the branch must contain the newest commit of its base ("Update branch") |
 | `enforce_admins` | the rules apply to the owner too; never merge with `--admin` |
+| `required_linear_history: false` | merge commits are allowed; the conventions write one per feature and release (a linear history forbids them and blocked a release of another project twice) |
 | `required_pull_request_reviews: null` | no pull request required: `tools/release.sh` opens one to run the checks and then pushes exactly that commit; GitHub accepts the push only with green checks |
 | no force push, no deletion | history and branches stay |
 
-In the repository settings also disable squash and rebase merging, so merges
-keep all commits.
+Merge methods of the repository (settings, section "Pull Requests"), set by
+`scanbench publish` or by hand (normal user):
+
+~~~bash
+gh repo edit peddanet/scanbench --enable-merge-commit --enable-squash-merge=false --enable-rebase-merge=false
+~~~
+
+"Allow merge commits" on, "Allow squash merging" and "Allow rebase merging"
+off: squash and rebase write no merge commit, squash also replaces the
+commits of a feature by one (dev-conventions v24, chapter 11).

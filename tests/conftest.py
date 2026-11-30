@@ -43,7 +43,7 @@ sys.path.insert(1, str(Path(__file__).resolve().parent.parent / "tools"))
 
 # Test progress in the look of the dev-conventions bundle; tests of unchanged
 # bundle files skipped (tools/bundle.sha256, CHECK_BUNDLE_TESTS=1 runs them).
-pytest_plugins = ["pytest_progress", "bundle_tests"]
+pytest_plugins = ["pytest_progress", "bundle_tests", "update_setup"]
 # Tests must not see the maintainer's own installation settings.
 for _variable in ("SCANBENCH_HOME", "SCANBENCH_CLONE", "SCANBENCH_PRIVACY_DENY",
                   "SCANBENCH_PRIVACY_ALLOW", "SCANBENCH_BIN"):

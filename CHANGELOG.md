@@ -6,6 +6,26 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-30
+
+### Changed
+
+- `scanbench update` reports in units (dev-conventions v24, rule 12): the
+  archives are listed numbered before work starts, each one is announced as
+  `Archive n/N` and ends with one line `done:`, `skipped:` or `failed:` with
+  its duration, and the run ends with
+  `Result: … done, … applied before, … skipped, … failed - mm:ss total`.
+- CONTRIBUTING: transitions between the branches, one owner per feature
+  branch, rebase instead of merge, `--force-with-lease` only on the own
+  feature branch, no foxtrot merges (dev-conventions v24).
+- `scanbench publish` sets "Require linear history" explicitly off; ci.md
+  names the merge methods (merge commits only).
+
+### Fixed
+
+- `examples/settings.toml.sample` no longer names `SCANBENCH_HOME`, which is
+  not used since the XDG layout.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added
