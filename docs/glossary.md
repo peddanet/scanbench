@@ -20,6 +20,11 @@ identities although they are no no-reply address; see
 **Annotated tag** -- git tag with author, date and message; marks releases.
 [git-tag](https://git-scm.com/docs/git-tag)
 
+**Answer file** -- `release.conf` below `~/.config/dev-conventions/` or
+`~/.config/scanbench/`: answers given in advance to the questions of
+`tools/check.sh` and `tools/release.sh` (read, never executed); see
+[quality gates](developer/quality-gates.md#answers-given-in-advance).
+
 **Area scan** -- scan of only a part of the glass (`scanimage -l -t -x -y`,
 in mm); scanbench scans the area around the frames found by a preview scan.
 [scanimage(1)](https://manpages.ubuntu.com/manpages/noble/man1/scanimage.1.html)
@@ -37,13 +42,18 @@ without passing checks.
 changes; finds the shadow line around photos.
 [OpenCV tutorial](https://docs.opencv.org/4.x/da/d22/tutorial_py_canny.html)
 
-**Check cache** -- memory of `tools/check.sh` in `.git/checked-trees`: a
-tree that passed all gates with the same Python and packages is not checked
-in full again; see [quality gates](developer/quality-gates.md#each-tree-is-checked-in-full-once).
+**Check cache** -- memory of `tools/check.sh` in `.git/checked-gates`: a
+gate that passed for the same tree, Python and packages is skipped next time;
+see [quality gates](developer/quality-gates.md#each-gate-once-per-tree).
 
 **CUPS** -- printing system of Linux and macOS; scanbench uses its command
 line clients `lp`, `lpstat`, `lpoptions`.
 [CUPS documentation](https://openprinting.github.io/cups/doc/options.html)
+
+**dev-conventions bundle** -- the shared scripts, templates and rules of all
+command-line tools of the author (repository `peddanet/dev-conventions`, one
+tag per version); scanbench follows v23. Its files are copied byte for byte
+and listed in `tools/bundle.sha256`.
 
 **Deny list (privacy gate)** -- local file of terms (names, host names,
 addresses) that must never appear in the repository; see
@@ -171,9 +181,17 @@ least 75 dpi) that only locates the photos.
 
 **PySide6** -- official Python binding of Qt 6. [Qt for Python](https://doc.qt.io/qtforpython-6/)
 
+**pytest-xdist** -- pytest plugin that spreads the tests over several worker
+processes. [pytest-xdist](https://pytest-xdist.readthedocs.io/)
+
 **pytest-qt** -- pytest plugin for Qt applications. [pytest-qt](https://pytest-qt.readthedocs.io/)
 
 **Quality gate** -- automated check that must pass before a change moves on.
+
+**Required check** -- CI job that branch protection requires to be green
+before a commit may enter `main` or `develop`; here `gates (3.12)` and
+`gates (3.14)` from GitHub Actions.
+[GitHub docs](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 
 **rclone** -- program that copies files to cloud storage. [rclone](https://rclone.org/docs/)
 

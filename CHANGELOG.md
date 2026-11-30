@@ -43,6 +43,9 @@ All notable changes are documented here. The format follows
   look for all scripts (stages `▶ [n/7]`, result lines, progress bar of the
   tests, result block). The update dialog reads the new stage lines.
 - Line length 120 for pycodestyle and pylint (was 100).
+- Releases are built with `tools/release.sh` (no `release/X.Y.Z` branches by
+  hand any more); CONTRIBUTING describes features, hotfixes, `--resume` and
+  `--abandon`. The privacy lists are copied with `cp --update=none`.
 - CI (workflow `quality-gates`) after the dev-conventions v23 template: pull
   requests run the jobs `gates (3.12)` and `gates (3.14)`, one step
   `gate: <name>` per gate, tests on all runner threads; a tag runs only
