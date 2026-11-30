@@ -36,11 +36,13 @@ class Answers:
         Args:
             job: Answer of the print dialog.
             path: Answer of the file and folder dialogs.
-            name: Answer of the name question (presets).
+            name: Answer of the name question (presets, projects).
         """
         self.job = job
         self.path = path
         self.name = name
+        self.yes: list[bool] = []          # answers of the yes/no questions; empty = No
+        self.choice: int | None = None     # index chosen from a list; None = cancel
         self.questions: list[str] = []
 
     def ask_print(self, parent: QWidget, title: str, photos: bool) -> PrintJob | None:
@@ -78,7 +80,8 @@ class Answers:
         Returns:
             Dialogs answering from this object.
         """
-        return Dialogs(self.ask_print, self.ask_path, self.ask_path, self.ask_name)
+        return Dialogs(self.ask_print, self.ask_path, self.ask_path, self.ask_name, self.confirm,
+                       self.choose)
 
     def ask_name(self, parent: QWidget, question: str) -> str | None:
         """Answer a name question.
@@ -93,6 +96,35 @@ class Answers:
         del parent
         self.questions.append(question)
         return self.name
+
+    def confirm(self, parent: QWidget, question: str) -> bool:
+        """Answer a yes/no question with the next prepared answer (No when none is left).
+
+        Args:
+            parent: Ignored.
+            question: Recorded.
+
+        Returns:
+            The prepared answer.
+        """
+        del parent
+        self.questions.append(question)
+        return self.yes.pop(0) if self.yes else False
+
+    def choose(self, parent: QWidget, question: str, entries: list[str]) -> str | None:
+        """Choose the prepared entry of a list.
+
+        Args:
+            parent: Ignored.
+            question: Recorded with the entries.
+            entries: The entries.
+
+        Returns:
+            The entry at the prepared index, or None.
+        """
+        del parent
+        self.questions.append(f"{question} {entries}")
+        return None if self.choice is None else entries[self.choice]
 
 
 def idle(qtbot: QtBot, runner: TaskRunner) -> None:

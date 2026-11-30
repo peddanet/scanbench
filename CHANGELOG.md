@@ -8,6 +8,10 @@ All notable changes are documented here. The format follows
 
 ### Added
 
+- Documents: **Save project ...** keeps the raw pages (order, rotation,
+  resolution) under a name in `~/.local/share/scanbench/sessions/documents/`;
+  **Open project ...** continues one later. After **Save PDF ...** scanbench
+  asks whether to start a new document.
 - Quality gate `[1] shell`: ShellCheck checks `install.sh`, `tools/*.sh` and
   the pre-push hook, locally and in CI.
 - `tools/check.sh` runs each gate once per tree: a gate that passed for the

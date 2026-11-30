@@ -147,7 +147,7 @@ All commands run as normal user.
 | Settings and presets | `~/.config/scanbench` | configuration |
 | Logs: `scanbench.log` (start, end, every status text, errors with traceback; rotated at 1 MB, 5 files), `crash.log` (call stacks after a hard crash), `layout-move.log` (moves from an older installation) | `~/.local/state/scanbench/logs` | state |
 | Lock against two updates at the same time | `~/.local/state/scanbench/update.lock` | state |
-| Sessions and the handover to a new release | `~/.local/share/scanbench/sessions` | data |
+| Saved document projects (`documents/<name>/`) and the handover to a new release | `~/.local/share/scanbench/sessions` | data |
 | Installed releases | `~/.local/share/scanbench/venvs/X.Y.Z`, active one linked as `venv` | data |
 | Applied patch archives | `~/.local/share/scanbench/releases` | data |
 | Raw scans of the running session, deleted on exit | `~/.cache/scanbench/session-*` | cache |
@@ -206,8 +206,17 @@ SCANBENCH_TEST_DEVICE=1 scanbench
 | reorder | **Move up / Move down** |
 | remove | **Delete page** or right-click > Delete page |
 | start over | **Start new document** |
+| keep the raw pages for later | **Save project ...**: a name; the pages are kept unchanged with order and rotation |
+| continue later | **Open project ...**: choose a saved project; it replaces the current pages (asks first if they are not saved) |
 
 Rotations are applied when saving, so editing never degrades the scan.
+
+**Projects:** saving a project is optional. It keeps the raw scans as the
+scanner delivered them, with order, rotation and resolution, in
+`~/.local/share/scanbench/sessions/documents/<name>/`; saving under the same
+name again replaces it after a question. Names may contain letters (also
+umlauts), digits, spaces, `-` and `_`; `/` becomes `-`. After **Save PDF ...**
+scanbench asks whether to start a new document; "No" keeps the pages.
 
 **Two-sided with the feeder (Feeder, both sides):** the Canon PIXMA feeder
 delivers every back side upside down. scanbench turns the back sides by 180°

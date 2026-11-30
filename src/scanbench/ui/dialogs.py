@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QWidget
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
 from scanbench.domain.print_job import PrintJob
 from scanbench.infrastructure.cups_client import CupsClient
@@ -21,6 +21,12 @@ AskName = Callable[[QWidget, str], str | None]
 
 AskPrint = Callable[[QWidget, str, bool], PrintJob | None]
 """Asks for printer and options: (parent, title, photos) -> job or None."""
+
+Confirm = Callable[[QWidget, str], bool]
+"""Asks a yes/no question: (parent, question) -> yes."""
+
+Choose = Callable[[QWidget, str, list[str]], str | None]
+"""Asks to choose one entry: (parent, question, entries) -> entry or None."""
 
 
 def save_pdf_as(parent: QWidget, proposal: Path) -> Path | None:
@@ -65,6 +71,36 @@ def ask_name(parent: QWidget, question: str) -> str | None:
     return (text.strip() or None) if accepted else None
 
 
+def confirm(parent: QWidget, question: str) -> bool:
+    """Ask a yes/no question; No is the default button.
+
+    Args:
+        parent: Parent widget.
+        question: The question.
+
+    Returns:
+        True for Yes.
+    """
+    buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    answer = QMessageBox.question(parent, "scanbench", question, buttons, QMessageBox.StandardButton.No)
+    return answer == QMessageBox.StandardButton.Yes
+
+
+def choose(parent: QWidget, question: str, entries: list[str]) -> str | None:
+    """Ask to choose one entry of a list.
+
+    Args:
+        parent: Parent widget.
+        question: Label above the list.
+        entries: The entries.
+
+    Returns:
+        The chosen entry, or None if cancelled.
+    """
+    entry, accepted = QInputDialog.getItem(parent, "scanbench", question, entries, 0, False)
+    return entry if accepted else None
+
+
 def print_asker(cups: CupsClient) -> AskPrint:
     """Return a function that shows the CUPS print dialog.
 
@@ -99,10 +135,14 @@ class Dialogs:
         ask_print: Printer and options question.
         save_as: PDF file name question.
         choose_folder: Album folder question.
-        ask_name: Name question (presets).
+        ask_name: Name question (presets, projects).
+        confirm: Yes/no question.
+        choose: Choice from a list (projects).
     """
 
     ask_print: AskPrint
     save_as: SaveAs = save_pdf_as
     choose_folder: ChooseFolder = choose_folder
     ask_name: AskName = ask_name
+    confirm: Confirm = confirm
+    choose: Choose = choose

@@ -10,6 +10,7 @@ from pytestqt.qtbot import QtBot
 from fakes import FakeShell
 from gui_helpers import Answers, context, idle, trigger
 from scan_fakes import FakeScanner, page
+from scanbench.application.document_projects import DocumentProjects
 from scanbench.application.document_session import DocumentSession
 from scanbench.domain.pdf_quality import PdfQuality
 from scanbench.domain.print_job import PrintJob
@@ -33,8 +34,10 @@ def _tab(tmp_path: Path, qtbot: QtBot, scanner: FakeScanner,
     Returns:
         Tab, session and the list that collects status messages.
     """
-    session = DocumentSession(scanner, ImageStore(), PdfWriter(FakeShell()), tmp_path)
-    tab = DocumentTab(context(qtbot, scanner, answers), session)
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    session = DocumentSession(scanner, ImageStore(), PdfWriter(FakeShell()), work)
+    tab = DocumentTab(context(qtbot, scanner, answers), session, DocumentProjects(tmp_path / "projects"))
     qtbot.addWidget(tab)
     messages: list[str] = []
     tab.message.connect(messages.append)
@@ -132,6 +135,7 @@ def test_save_and_print(tmp_path: Path, qtbot: QtBot) -> None:
     tab.buttons["save"].click()
     idle(qtbot, tab._ctx.runner)  # pylint: disable=protected-access
     assert target.exists() and not tab.pages.dirty, messages
+    assert answers.questions[-1].startswith("Saved out.pdf.") and tab.pages.list.count() == 3
     tab.buttons["print"].click()
     idle(qtbot, tab._ctx.runner)  # pylint: disable=protected-access
     assert messages[-1] == "Print job MX920-3 sent"
@@ -139,6 +143,46 @@ def test_save_and_print(tmp_path: Path, qtbot: QtBot) -> None:
     tab.print_document()
     tab.save()
     assert messages[-1] == "Print job MX920-3 sent"
+    answers.path, answers.yes = target, [True]
+    tab.save()
+    idle(qtbot, tab._ctx.runner)  # pylint: disable=protected-access
+    assert tab.pages.list.count() == 0 and messages[-1] == "New document"
+
+
+def test_save_and_open_projects(tmp_path: Path, qtbot: QtBot) -> None:
+    """Raw pages are saved under a name and opened again; questions guard replacing.
+
+    Args:
+        tmp_path: Temporary directory of the test.
+        qtbot: pytest-qt helper.
+    """
+    answers = Answers(name="Letter")
+    tab, session, messages = _tab(tmp_path, qtbot, FakeScanner([page(c) for c in (10, 20, 30)]), answers)
+    runner = tab._ctx.runner  # pylint: disable=protected-access
+    assert not tab.buttons["project_save"].isEnabled() and tab.buttons["project_open"].isEnabled()
+    tab.buttons["project_open"].click()
+    assert messages[-1].startswith("No saved project yet")
+    _scan(qtbot, tab)
+    tab.pages.list.setCurrentRow(0)
+    tab.buttons["right"].click()
+    tab.buttons["project_save"].click()
+    idle(qtbot, runner)
+    assert messages[-1].startswith("Project 'Letter' saved: 3 page(s) in ")
+    tab.buttons["delete"].click()
+    tab.buttons["project_save"].click()                  # replace? -> No
+    assert answers.questions[-1] == "Replace the saved project 'Letter'?"
+    tab.buttons["project_open"].click()                  # unsaved pages, replace? -> No
+    assert answers.questions[-1].startswith("Replace the 2 page(s)") and len(session.pages) == 2
+    answers.yes = [True]
+    tab.buttons["project_open"].click()                  # yes, but the list is cancelled
+    assert answers.questions[-1].startswith("Open project: ['Letter  (3 pages, saved ")
+    answers.yes, answers.choice = [True], 0
+    tab.buttons["project_open"].click()
+    idle(qtbot, runner)
+    assert messages[-1] == "Project 'Letter' opened: 3 page(s)" and not tab.pages.dirty
+    assert [p.quarter_turns for p in session.pages] == [1, 0, 0]
+    _scan(qtbot, tab)
+    assert {p.batch for p in session.pages} == {1, 2}
 
 
 def test_merge_and_errors(tmp_path: Path, qtbot: QtBot) -> None:
@@ -170,3 +214,20 @@ def test_merge_and_errors(tmp_path: Path, qtbot: QtBot) -> None:
     scanner.scan = broken  # type: ignore[method-assign,assignment]
     _scan(qtbot, tab)
     assert messages[-1] == "Error: paper jam (5)"
+
+
+def test_project_names_that_save_nothing(tmp_path: Path, qtbot: QtBot) -> None:
+    """A cancelled name question saves nothing; an unusable name is reported.
+
+    Args:
+        tmp_path: Temporary directory of the test.
+        qtbot: pytest-qt helper.
+    """
+    answers = Answers()
+    tab, _, messages = _tab(tmp_path, qtbot, FakeScanner(), answers)
+    _scan(qtbot, tab)
+    tab.buttons["project_save"].click()
+    assert answers.questions[-1] == "Project name:" and not (tmp_path / "projects").exists()
+    answers.name = " .. "
+    tab.buttons["project_save"].click()
+    assert messages[-1] == "' .. ' cannot be used as a project name"

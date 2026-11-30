@@ -60,6 +60,15 @@ class DocumentSession:
         self._runs = 0
         self.pages: list[Page] = []
 
+    @property
+    def work_dir(self) -> Path:
+        """Directory of the raw scans.
+
+        Returns:
+            The work directory.
+        """
+        return self._work_dir
+
     def scan(self, device: str, settings: ScanSettings, options: DeviceOptions,
              observer: ScanObserver | None = None, back_turns: int = 0) -> list[Page]:
         """Scan one flatbed page or the whole feeder and append the pages.
@@ -120,6 +129,18 @@ class DocumentSession:
     def clear(self) -> None:
         """Forget all pages."""
         self.pages.clear()
+
+    def load(self, pages: list[Page]) -> None:
+        """Replace the pages, e.g. by an opened project or a handover.
+
+        Later scan runs get numbers after the runs of the loaded pages, so
+        "Merge fronts + backs" still finds the last two runs.
+
+        Args:
+            pages: The pages in order.
+        """
+        self.pages = list(pages)
+        self._runs = max([self._runs, *(p.batch for p in pages)])
 
     def merge_last_batches(self) -> None:
         """Interleave the last two batches as fronts and reversed backs.
