@@ -3,8 +3,9 @@
 import numpy as np
 from numpy.typing import NDArray
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QPixmap, QTransform
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QWidget
+from PySide6.QtGui import QIcon, QPixmap, QResizeEvent, QTransform
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QSizePolicy,
+                               QWidget)
 
 from scanbench.application.document_session import DocumentSession, Page
 from scanbench.ui.qt_images import to_qimage
@@ -58,7 +59,14 @@ class PageList(QWidget):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.preview = QLabel(EMPTY_TEXT)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumWidth(360)
+        # The picture must never set the size of the window: a label asks for
+        # its pixmap's size as minimum, and a preview drawn at the size of a
+        # maximised window made the window larger than the screen, so the
+        # desktop moved it and it could no longer be maximised. The preview
+        # takes the space it gets and is drawn again when that changes.
+        self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.preview.setMinimumSize(360, 200)
+        self._live = False      # the preview shows the page being scanned
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.list, 1)
@@ -92,18 +100,37 @@ class PageList(QWidget):
         self._show_preview(self.list.currentRow())
 
     def _show_preview(self, row: int) -> None:
-        """Show the selected page large.
+        """Show the selected page large and report the change.
 
         Args:
             row: Selected row, -1 for none.
         """
+        self._paint_preview(row)
+        self.changed.emit()
+
+    def _paint_preview(self, row: int) -> None:
+        """Draw the selected page at the current size of the preview.
+
+        Args:
+            row: Selected row, -1 for none.
+        """
+        self._live = False
         if 0 <= row < len(self._session.pages):
             size = max(200, min(self.preview.width(), self.preview.height()))
             self.preview.setPixmap(page_pixmap(self._session.pages[row], size))
         else:
             self.preview.clear()
             self.preview.setText(EMPTY_TEXT)
-        self.changed.emit()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt API)
+        """Draw the preview again at its new size (except while a page is scanned).
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        if not self._live:
+            self._paint_preview(self.row())
 
     def show_live(self, pixels: NDArray[np.uint8]) -> None:
         """Show the page being scanned in the large preview.
@@ -111,6 +138,7 @@ class PageList(QWidget):
         Args:
             pixels: The page so far.
         """
+        self._live = True
         size = max(200, min(self.preview.width(), self.preview.height()))
         self.preview.setPixmap(QPixmap.fromImage(to_qimage(pixels)).scaled(
             size, size, Qt.AspectRatioMode.KeepAspectRatio,

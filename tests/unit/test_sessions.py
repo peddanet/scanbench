@@ -85,6 +85,24 @@ def test_manual_duplex_merge(tmp_path: Path) -> None:
         session.merge_last_batches()
 
 
+def test_two_sided_feeder_turns_the_back_sides(tmp_path: Path) -> None:
+    """Every second page of a two-sided feeder scan gets the back-side turn; one-sided scans do not.
+
+    Args:
+        tmp_path: Temporary directory of the test.
+    """
+    scanner = FakeScanner([page(c) for c in (1, 2, 3, 4)])
+    scanner.feeder_pages = 4
+    session = _documents(tmp_path, scanner)
+    added = session.scan("dev", ScanSettings(ScanSource.ADF_DUPLEX), OPTIONS, back_turns=2)
+    assert [p.quarter_turns for p in added] == [0, 2, 0, 2]
+    rendered = ImageStore().load_rgb(session.render(tmp_path)[1])
+    original = ImageStore().load_rgb(added[1].path)
+    assert (rendered == original[::-1, ::-1]).all()
+    assert [p.quarter_turns for p in session.scan("dev", FEEDER, OPTIONS, back_turns=2)] == [0] * 4
+    assert [p.quarter_turns for p in session.scan("dev", ScanSettings(ScanSource.ADF_DUPLEX), OPTIONS)] == [0] * 4
+
+
 def _photos(tmp_path: Path, placed: list[Placed]) -> PhotoSession:
     """Create a photo session whose scanner returns a synthetic album page.
 

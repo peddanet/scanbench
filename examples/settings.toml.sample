@@ -12,6 +12,7 @@ colour = "COLOR"
 resolution = 300
 paper = "A4"
 pdf_size = "EBOOK"
+duplex_backs = 2
 paper_white = true
 
 [photos]

@@ -8,6 +8,7 @@ from pytestqt.qtbot import QtBot
 
 from gui_helpers import Answers, context
 from scan_fakes import FakeScanner
+from scanbench.application.document_projects import DocumentProjects
 from scanbench.application.document_session import DocumentSession
 from scanbench.application.photo_session import PhotoSession
 from scanbench.domain.settings_stack import Layer
@@ -127,7 +128,7 @@ def test_presets_without_files_and_invalid_preset(tmp_path: Path, qtbot: QtBot) 
     scanner = FakeScanner()
     tab = DocumentTab(context(qtbot, scanner, Answers()),
                       DocumentSession(scanner, ImageStore(), PdfWriter(Shell(tmp_path)),
-                                      tmp_path))
+                                      tmp_path), DocumentProjects(tmp_path / "projects"))
     qtbot.addWidget(tab)
     assert not tab.presets.combo.isEnabled()
     assert tab.settings.summary.text() == "Flatbed · Color · 300 dpi · A4 · E-book (150 dpi)"

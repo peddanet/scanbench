@@ -147,7 +147,7 @@ All commands run as normal user.
 | Settings and presets | `~/.config/scanbench` | configuration |
 | Logs: `scanbench.log` (start, end, every status text, errors with traceback; rotated at 1 MB, 5 files), `crash.log` (call stacks after a hard crash), `layout-move.log` (moves from an older installation) | `~/.local/state/scanbench/logs` | state |
 | Lock against two updates at the same time | `~/.local/state/scanbench/update.lock` | state |
-| Sessions and the handover to a new release | `~/.local/share/scanbench/sessions` | data |
+| Saved document projects (`documents/<name>/`) and the handover to a new release | `~/.local/share/scanbench/sessions` | data |
 | Installed releases | `~/.local/share/scanbench/venvs/X.Y.Z`, active one linked as `venv` | data |
 | Applied patch archives | `~/.local/share/scanbench/releases` | data |
 | Raw scans of the running session, deleted on exit | `~/.cache/scanbench/session-*` | cache |
@@ -206,8 +206,23 @@ SCANBENCH_TEST_DEVICE=1 scanbench
 | reorder | **Move up / Move down** |
 | remove | **Delete page** or right-click > Delete page |
 | start over | **Start new document** |
+| keep the raw pages for later | **Save project ...**: a name; the pages are kept unchanged with order and rotation |
+| continue later | **Open project ...**: choose a saved project; it replaces the current pages (asks first if they are not saved) |
 
 Rotations are applied when saving, so editing never degrades the scan.
+
+**Projects:** saving a project is optional. It keeps the raw scans as the
+scanner delivered them, with order, rotation and resolution, in
+`~/.local/share/scanbench/sessions/documents/<name>/`; saving under the same
+name again replaces it after a question. Names may contain letters (also
+umlauts), digits, spaces, `-` and `_`; `/` becomes `-`. After **Save PDF ...**
+scanbench asks whether to start a new document; "No" keeps the pages.
+
+**Two-sided with the feeder (Feeder, both sides):** the Canon PIXMA feeder
+delivers every back side upside down. scanbench turns the back sides by 180°
+at once (setting **Back sides** in the section *Feeder*; "as scanned" turns
+nothing). The turn is a normal page rotation: the thumbnails show it, and a
+single page can be turned back by hand.
 
 **Two-sided without a duplex feeder (manual duplex):** scan the stack, turn it
 over without re-sorting, scan again, then **Merge fronts + backs**. The runs
@@ -614,6 +629,7 @@ All options (generated from the program, `tools/settings_table.py`):
 | documents | Resolution | Basic | as offered by the scanner (dpi) | 300 dpi | `documents.resolution` | Dots per inch. 300 dpi is enough for text; doubling it quadruples pixels, memory and scan time. |
 | documents | Paper | Basic | A4 / A5 / A6 / Letter | A4 | `documents.paper` | Scanned area. The flatbed is at most 215.9 mm wide. |
 | documents | PDF size | Basic | Original (lossless) / Screen (72 dpi) / E-book (150 dpi) / Printer (300 dpi) / Prepress (300 dpi, best) | E-book (150 dpi) | `documents.pdf_size` | Reduction of the saved PDF with Ghostscript, always from the lossless pages. E-book is small and readable; Original keeps every pixel. |
+| documents | Back sides | Feeder | turn 180 degrees / as scanned | turn 180 degrees | `documents.duplex_backs` | Turn of every back side when the feeder scans both sides. The Canon PIXMA feeder delivers the back sides upside down; 180 degrees turns them upright. Each page can still be turned by hand. |
 | documents | Paper white | Output | on / off | on | `documents.paper_white` | Make the paper of each page pure white: the grey or cream tone of the scanned paper disappears, prints show no frame at the margin and use less ink. Very faint pencil lines may get lighter. |
 | photos | Colour | Basic | Color / Gray / Black and white (as offered by the scanner) | Color | `photos.colour` | Colour or grey for the photos. |
 | photos | Resolution | Basic | as offered by the scanner (dpi) | 600 dpi | `photos.resolution` | Dots per inch of the photo scan. 600 dpi keeps the detail of paper prints; 1200 dpi quadruples size and time, mostly without gain. |

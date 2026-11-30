@@ -23,8 +23,10 @@ Back to: [Developer documentation](README.md) · [Architecture](architecture.md)
 | `infrastructure/scan_observer.py` | `ScanObserver` | callbacks for progress and image, cancel event, report interval (Observer) |
 | `infrastructure/image_store.py` | `ImageStore` | read, turn and write images with resolution (Pillow) |
 | `infrastructure/pdf_writer.py` | `PdfWriter` | img2pdf, then optional Ghostscript reduction (Template Method) |
-| `application/document_session.py` | `DocumentSession`, `Page` | pages, edits, manual duplex merge, PDF output |
+| `application/document_session.py` | `DocumentSession`, `Page` | pages, edits, back-side turn of two-sided feeder scans, manual duplex merge, PDF output |
+| `application/document_projects.py` | `DocumentProjects`, `ProjectInfo` | save the raw pages under a name in `sessions/documents/<name>/` (`project.json`, schema 1; written beside and then put in place) and open them again (Repository) |
 | `ui/document_tab.py`, `ui/page_list.py`, `ui/settings_panel.py` | `DocumentTab`, `PageList`, `SettingsPanel` | the documents tab |
+| `ui/project_commands.py` | `ProjectCommands` | **Save project ...** and **Open project ...** of the documents tab (Command) |
 
 ## Talking to SANE
 
