@@ -10,8 +10,7 @@ from pathlib import Path
 import scanbench
 from scanbench.application.doctor import Doctor
 from scanbench.application.first_publication import FirstPublication
-from scanbench.application.update_service import Chooser, UpdateService
-from scanbench.domain.patch_archive import PatchArchive
+from scanbench.application.update_service import UpdateOptions, UpdateService, UpdateTools
 from scanbench.domain.version import Version
 from scanbench.infrastructure.app_paths import AppPaths
 from scanbench.domain.scan_error import ScanError
@@ -19,6 +18,7 @@ from scanbench.infrastructure.archive_finder import ArchiveFinder
 from scanbench.infrastructure.cups_client import CupsClient
 from scanbench.infrastructure.desktop_installer import DesktopInstaller
 from scanbench.infrastructure.legacy_layout import LegacyLayout
+from scanbench.infrastructure.release_script import ReleaseScript
 from scanbench.infrastructure.scanimage_backend import ScanimageBackend
 from scanbench.infrastructure.shell import Shell
 from scanbench.infrastructure.tool_probe import ToolProbe
@@ -98,9 +98,14 @@ class Cli:
         install.add_argument("--exec", dest="exec_path", type=Path,
                              help="launcher written into the entry (default: this venv)")
         sub.add_parser("uninstall-desktop", help="remove the launcher entry and icon")
-        update = sub.add_parser("update", help="release delivered patch archives and install")
-        update.add_argument("--yes", action="store_true", help="apply all, do not ask")
-        update.add_argument("--upto", type=Version.parse, help="apply up to this version")
+        update = sub.add_parser("update", help="install a newer release, then apply delivered patch archives")
+        mode = update.add_mutually_exclusive_group()
+        mode.add_argument("-y", "--yes", action="store_true", help="apply every archive, do not ask")
+        mode.add_argument("--list", action="store_true", help="only show the state, change nothing")
+        mode.add_argument("--resume", dest="release_state", action="store_const", const="--resume",
+                          default="", help="continue an interrupted release (tools/release.sh --resume)")
+        mode.add_argument("--abandon", dest="release_state", action="store_const", const="--abandon",
+                          help="undo an interrupted release (tools/release.sh --abandon)")
         update.add_argument("--downloads", type=Path, help="folder with the archives")
         update.add_argument("--clone", type=Path, help="maintainer's git clone")
         publish = sub.add_parser("publish", help="first publication of the clone on GitHub")
@@ -191,31 +196,20 @@ class Cli:
             self._out(f"{'written' if install else 'removed'}: {path}")
         return 0
 
-    def _choose(self, args: argparse.Namespace) -> Chooser:
-        """Return the selection of archives for an update.
+    def _confirm(self, question: str) -> bool:
+        """Ask a yes/no question; only ``y`` or ``j`` means yes.
 
         Args:
-            args: Parsed arguments.
+            question: The question, ending in ``[y/N]``.
 
         Returns:
-            Function that filters the pending archives.
+            True for yes.
         """
-        def choose(pending: list[PatchArchive]) -> list[PatchArchive]:
-            """Filter by --upto, by --yes (all) or by asking.
-
-            Args:
-                pending: Pending archives, ascending.
-
-            Returns:
-                The archives to apply.
-            """
-            limit = args.upto
-            if limit is None and not args.yes:
-                answer = self._ask(f"Apply all up to {pending[-1].version}? "
-                                   "[Enter = all, or the version to stop at]: ").strip()
-                limit = Version.parse(answer) if answer else None
-            return [a for a in pending if limit is None or a.version <= limit]
-        return choose
+        try:
+            answer = self._ask(question)
+        except EOFError:
+            answer = ""
+        return answer.strip().lower() in ("y", "j")
 
     def _update(self, args: argparse.Namespace) -> int:
         """Run the update workflow.
@@ -226,10 +220,15 @@ class Cli:
         Returns:
             Exit status of the workflow.
         """
-        ctx = release_context(self._paths, args.clone or self._paths.clone_dir, self._out)
-        finder = ArchiveFinder(args.downloads or self._paths.downloads_dir)
-        lock = UpdateLock(self._paths.release.lock_file)
-        return UpdateService(ctx, finder, self._choose(args), lock).run()
+        clone = args.clone or self._paths.clone_dir
+        ctx = release_context(self._paths, clone, self._out)
+        tools = UpdateTools(finder=ArchiveFinder(args.downloads or self._paths.downloads_dir),
+                            script=ReleaseScript(Shell(clone)), confirm=self._confirm,
+                            lock=UpdateLock(self._paths.release.lock_file),
+                            own_version=Version.parse(scanbench.__version__),
+                            repo_url=os.environ.get("SCANBENCH_REPO", ""))
+        options = UpdateOptions(yes=args.yes, list_only=args.list, release_state=args.release_state)
+        return UpdateService(ctx, tools, options).run()
 
     def _publish(self, args: argparse.Namespace) -> int:
         """Run the first publication.

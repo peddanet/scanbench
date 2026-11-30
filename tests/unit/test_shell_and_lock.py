@@ -74,16 +74,16 @@ def test_lock_is_exclusive(tmp_path: Path) -> None:
 
 
 def test_progress_numbers_steps_and_summarises() -> None:
-    """Steps are numbered; the summary lists CI runs or a placeholder."""
+    """Steps are numbered; the summary lists CI runs only if there were any."""
     lines: list[str] = []
     progress = Progress(lines.append)
     progress.summary("EMPTY")
-    assert any("no CI run" in line for line in lines)
+    assert lines == ["==== EMPTY " + "=" * 67]
     progress.step("first")
     progress.step("second")
     progress.ci("CI 1/3", "pull request", "https://example.org/1")
     progress.summary("DONE")
-    assert "-- [2] second" in lines
+    assert "-- [2] second" in lines and any("CI 1/3" in line and "pull request" in line for line in lines[-3:])
     assert lines[-1].startswith("==== DONE ")
 
 

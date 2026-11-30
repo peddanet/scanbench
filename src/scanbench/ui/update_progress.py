@@ -11,8 +11,8 @@ _GATE_RESULT = re.compile(r"^\s+[✔✘–] (PASS|FAIL|SKIP)\b")
 _PENDING = re.compile(r"^\s*pending: (.+)$")
 _COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
-STEPS_PER_RELEASE = 5
-"""Steps per archive: apply, gates, pull request into main, tag, back-merge."""
+STEPS_PER_RELEASE = 2
+"""Steps per archive: apply (with the guards), tools/release.sh (gates, checks, release)."""
 
 GATES = 7
 """Number of quality gates (privacy, shell, format, lint, types, security, tests)."""
@@ -24,7 +24,7 @@ class UpdateProgress:
 
     Attributes:
         step: Number of the current step, 0 before the first.
-        total: Expected number of steps (read state, per archive 5, install).
+        total: Expected number of steps (newer release, install, per archive 2).
         title: Title of the current step.
         gates: Quality gates finished in the current gate run.
         started: Start time (``time.monotonic``) for the elapsed time.

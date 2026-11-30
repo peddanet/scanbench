@@ -70,19 +70,21 @@ def _repo(clone: Path) -> tuple[GitRepo, GitVersions, Shell]:
 
 
 def test_versions(clone: Path) -> None:
-    """Released tag, checked-out line and line on another ref are read.
+    """Released tag (by remote name and by URL, other v* tags ignored), version line and origin URL.
 
     Args:
         clone: Prepared clone.
     """
-    repo, versions, _ = _repo(clone)
+    repo, versions, shell = _repo(clone)
+    shell.run("git", "tag", "vnext")
+    shell.run("git", "push", "-q", "origin", "vnext")
     repo.fetch()
     assert repo.has_remote()
     assert repo.root == clone
     assert versions.released_version() == Version(0, 1, 0)
     assert versions.version_line() == Version(0, 1, 0)
-    assert versions.version_on("origin/main") == Version(0, 1, 0)
-    assert versions.version_on("origin/missing") is None
+    assert versions.released_version(str(clone.parent / "remote.git")) == Version(0, 1, 0)
+    assert repo.work.remote_url() == str(clone.parent / "remote.git")
 
 
 def test_missing_version_line(clone: Path) -> None:
@@ -97,15 +99,14 @@ def test_missing_version_line(clone: Path) -> None:
 
 
 def test_branch_patch_tag_push(clone: Path, tmp_path: Path) -> None:
-    """A hotfix branch gets a patch, is tagged, pushed and deleted.
+    """A branch gets a patch, is tagged, pushed and deleted.
 
     Args:
         clone: Prepared clone.
         tmp_path: Temporary directory for the patch files.
     """
     repo, versions, shell = _repo(clone)
-    repo.switch("main")
-    repo.pull()
+    repo.fast_forward("main")
     repo.switch("work", start="main")
     _write_version(clone, "0.1.1")
     shell.run("git", "commit", "-q", "-am", "Release 0.1.1")
@@ -119,12 +120,8 @@ def test_branch_patch_tag_push(clone: Path, tmp_path: Path) -> None:
     repo.tag(Version(0, 1, 1))
     repo.tag(Version(0, 1, 1))
     repo.push("v0.1.1")
-    assert repo.refs.has_branch("work") and not repo.refs.on_remote("work")
+    assert repo.refs.has_branch("work")
     repo.push("work")
-    assert repo.refs.on_remote("work")
-    assert repo.refs.get_config("scanbench.hotfix-0-1-1") == ""
-    repo.refs.set_config("scanbench.hotfix-0-1-1", "abc")
-    assert repo.refs.get_config("scanbench.hotfix-0-1-1") == "abc"
     assert versions.released_version() == Version(0, 1, 1)
     repo.switch("work", start="main")
     repo.switch("main")
@@ -147,3 +144,35 @@ def test_failing_patch_is_aborted(clone: Path, tmp_path: Path) -> None:
         repo.apply([broken])
     assert not (clone / ".git" / "rebase-apply").exists()
     assert shell.run("git", "status", "--porcelain").stdout == ""
+
+
+def test_trees_blobs_and_fast_forward(clone: Path) -> None:
+    """Tree and blob hashes, the tree search in the history, cleanliness, fast-forward.
+
+    Args:
+        clone: Prepared clone.
+    """
+    repo, _, shell = _repo(clone)
+    repo.fetch()
+    tree = repo.work.tree("main")
+    assert repo.work.has_tree_in_history("origin/develop", tree)
+    assert not repo.work.has_tree_in_history("origin/develop", "0" * 40)
+    assert repo.work.blob("main", INIT) == shell.run("git", "hash-object", INIT).stdout.strip()
+    assert repo.work.blob("main", "missing") == ""
+    assert repo.work.is_clean()
+    (clone / "new.txt").write_text("x\n", encoding="utf-8")
+    assert not repo.work.is_clean()
+    (clone / "new.txt").unlink()
+    repo.work.abort_am()
+    shell.run("git", "branch", "-q", "-D", "main")
+    repo.fast_forward("main")
+    assert repo.work.tree("HEAD") == tree
+    shell.run("git", "commit", "-q", "--allow-empty", "-m", "local only")
+    shell.run("git", "switch", "-q", "develop")
+    shell.run("git", "push", "-q", "origin", "develop")
+    shell.run("git", "reset", "-q", "--hard", "HEAD~0")
+    shell.run("git", "commit", "-q", "--allow-empty", "-m", "remote")
+    shell.run("git", "push", "-q", "origin", "develop:main", "--force")
+    repo.fetch()
+    with pytest.raises(UpdateError, match="commits that origin/main lacks"):
+        repo.fast_forward("main")
