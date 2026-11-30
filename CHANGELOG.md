@@ -48,6 +48,11 @@ All notable changes are documented here. The format follows
   `gate: <name>` per gate, tests on all runner threads; a tag runs only
   `release-check`. The required checks of the branch protection are now
   `gates (3.12)` and `gates (3.14)`.
+- `scanbench publish` sets the branch protection of dev-conventions v23:
+  required checks `gates (3.12)` and `gates (3.14)` from GitHub Actions only,
+  no required pull request (`tools/release.sh` pushes exactly the commit
+  whose pull request passed), rules for admins too, no force push, no
+  deletion.
 
 ### Removed
 
