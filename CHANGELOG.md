@@ -43,6 +43,16 @@ All notable changes are documented here. The format follows
   look for all scripts (stages `▶ [n/7]`, result lines, progress bar of the
   tests, result block). The update dialog reads the new stage lines.
 - Line length 120 for pycodestyle and pylint (was 100).
+- CI (workflow `quality-gates`) after the dev-conventions v23 template: pull
+  requests run the jobs `gates (3.12)` and `gates (3.14)`, one step
+  `gate: <name>` per gate, tests on all runner threads; a tag runs only
+  `release-check`. The required checks of the branch protection are now
+  `gates (3.12)` and `gates (3.14)`.
+
+### Removed
+
+- `tools/gate_summary.py` and the job summary in CI (`check.sh` has no
+  `--json` output any more).
 - Tests are isolated from the desktop and the user's data: temporary `HOME`,
   XDG folders and runtime directory, a non-existent `WAYLAND_DISPLAY`, no
   `DISPLAY` or session bus; every wait for a child process is bounded.
