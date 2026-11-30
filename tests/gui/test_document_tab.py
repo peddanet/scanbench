@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import numpy as np
+
 from PySide6.QtCore import QPoint
 from pytestqt.qtbot import QtBot
 
@@ -80,6 +82,39 @@ def test_scan_and_edit_pages(tmp_path: Path, qtbot: QtBot) -> None:
                     tab.pages.delete):
         command()
     assert tab.pages.context_menu(QPoint(1, 1)) is None
+
+
+def test_preview_never_sets_the_window_size(tmp_path: Path, qtbot: QtBot) -> None:
+    """After delete or rotate the tab can still shrink; the preview follows its size.
+
+    Up to 0.3.3 the preview label asked for its picture's size as minimum: a
+    picture drawn for a large window kept the window from shrinking, so a
+    maximised window demanded more than the screen.
+
+    Args:
+        tmp_path: Temporary directory of the test.
+        qtbot: pytest-qt helper.
+    """
+    scanner = FakeScanner([page(c) for c in (10, 20, 30)])
+    tab, _, _ = _tab(tmp_path, qtbot, scanner, Answers())
+    tab.resize(1900, 1150)
+    tab.show()
+    qtbot.waitExposed(tab)
+    _scan(qtbot, tab)
+    tab.pages.list.setCurrentRow(0)
+    for button in ("right", "delete"):
+        tab.buttons[button].click()
+        assert tab.minimumSizeHint().height() < 700 and tab.minimumSizeHint().width() < 1200
+    tab.resize(1200, 700)
+    qtbot.waitUntil(lambda: tab.size().height() == 700, timeout=5000)
+    preview = tab.pages.preview
+    qtbot.waitUntil(lambda: preview.pixmap().height() <= preview.height(), timeout=5000)
+    assert preview.pixmap().width() <= preview.width()
+    tab.pages.show_live(np.full((40, 30, 3), 200, dtype=np.uint8))
+    live = preview.pixmap().cacheKey()
+    tab.resize(1300, 760)
+    qtbot.waitUntil(lambda: tab.size().height() == 760, timeout=5000)
+    assert preview.pixmap().cacheKey() == live
 
 
 def test_save_and_print(tmp_path: Path, qtbot: QtBot) -> None:

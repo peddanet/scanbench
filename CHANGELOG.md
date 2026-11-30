@@ -93,6 +93,11 @@ All notable changes are documented here. The format follows
 
 ### Fixed
 
+- Documents: after deleting or turning a page the window could jump to
+  another monitor, shrink and refuse to maximise. The large preview asked for
+  the size of its picture as minimum, and a picture drawn for a maximised
+  window made the window demand more than the screen. The preview now takes
+  the space it gets and is drawn again when that changes.
 - Two-sided feeder scans showed every back side upside down (the Canon PIXMA
   feeder delivers them so); the back sides are now turned by 180 degrees
   (setting **Back sides** in the section Feeder; "as scanned" switches it
