@@ -1,30 +1,29 @@
 #!/usr/bin/env python3
-"""Build a delivery archive ``scanbench-X.Y.Z-patch-N.tar.gz`` from git commits.
+"""Build a patch archive ``scanbench-<kind>-<name>.tar.gz`` for ``scanbench update``.
 
-Usage (normal user, in the repository)::
+Usage (normal user, in the repository, on the finished branch)::
 
-    python3 tools/make_patch_archive.py BASE_REF OUT_DIR [--build N]
+    python3 tools/make_patch_archive.py BASE OUT_DIR --release PART --message TEXT
 
-The archive holds the patches ``BASE_REF..HEAD`` (``git format-patch``) and a
-file ``BASE`` with the version of ``BASE_REF``; ``scanbench update`` uses it to
-check that every archive follows the version it was built on. X.Y.Z is the
-version of ``HEAD``.
+The archive holds the patches ``origin/BASE..HEAD`` (``git format-patch``) in a
+folder ``scanbench-<kind>-<name>/`` together with ``patch.info``: branch (the
+current branch), base, ``base_tree`` (tree of ``origin/BASE``), ``tree`` (tree
+of ``HEAD``), release part and message (dev-conventions, patch archives).
 """
 
 import argparse
-import re
 import subprocess  # nosec B404 - runs git with fixed arguments
 import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
-VERSION_FILE = "src/scanbench/__init__.py"
-"""File with the ``__version__`` line."""
+PARTS = ("patch", "minor", "major", "none")
+"""Values of ``release=``."""
 
 
 def _git(*args: str) -> str:
-    """Run git and return its output.
+    """Run git and return its output without the final newline.
 
     Args:
         *args: Git arguments.
@@ -33,62 +32,62 @@ def _git(*args: str) -> str:
         Standard output.
     """
     return subprocess.run(["git", *args], check=True, capture_output=True,  # nosec B603 B607
-                          text=True).stdout
+                          text=True).stdout.strip()
 
 
-def version_at(ref: str) -> str:
-    """Return the version line of a commit.
-
-    Args:
-        ref: Git reference.
-
-    Returns:
-        The version, e.g. ``0.2.8``.
-
-    Raises:
-        ValueError: If the file has no version line.
-    """
-    match = re.search(r'__version__ = "([^"]+)"', _git("show", f"{ref}:{VERSION_FILE}"))
-    if match is None:
-        raise ValueError(f"no version line in {ref}:{VERSION_FILE}")
-    return match[1]
-
-
-def build(base: str, out_dir: Path, number: int) -> Path:
+def build(base: str, out_dir: Path, release: str, message: str) -> Path:
     """Write the archive.
 
     Args:
-        base: Commit the patches are based on (the previous delivery).
+        base: Branch the patches are built on, ``develop`` or ``main``.
         out_dir: Target folder.
-        number: Delivery number N of this version.
+        release: ``patch``, ``minor``, ``major`` or ``none``.
+        message: Release message.
 
     Returns:
         The archive path.
+
+    Raises:
+        ValueError: If the current branch is no ``feature/`` or ``hotfix/`` branch.
     """
-    name = f"scanbench-{version_at('HEAD')}-patch-{number}"
+    branch = _git("branch", "--show-current")
+    kind, _, name = branch.partition("/")
+    if kind not in ("feature", "hotfix") or not name or "/" in name:
+        raise ValueError(f"current branch {branch!r} is no feature/<name> or hotfix/<name>")
+    folder_name = f"scanbench-{kind}-{name}"
+    info = {"branch": branch, "base": base, "base_tree": _git("rev-parse", f"origin/{base}^{{tree}}"),
+            "tree": _git("rev-parse", "HEAD^{tree}"), "release": release, "message": message}
     with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp) / name
+        folder = Path(tmp) / folder_name
         folder.mkdir()
-        _git("format-patch", "-q", f"{base}..HEAD", "-o", str(folder))
-        (folder / "BASE").write_text(version_at(base) + "\n", encoding="utf-8")
-        target = out_dir / f"{name}.tar.gz"
+        _git("format-patch", "-q", f"origin/{base}..HEAD", "-o", str(folder))
+        (folder / "patch.info").write_text("".join(f"{k}={v}\n" for k, v in info.items()), encoding="utf-8")
+        target = out_dir / f"{folder_name}.tar.gz"
         with tarfile.open(target, "w:gz") as tar:
-            tar.add(folder, arcname=name)
+            tar.add(folder, arcname=folder_name)
     return target
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Parse the arguments and build the archive.
+
+    Args:
+        argv: Arguments without the program name; default ``sys.argv[1:]``.
 
     Returns:
         Exit status.
     """
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("base", help="commit of the previous delivery")
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("base", choices=("develop", "main"), help="branch the patches are built on")
     parser.add_argument("out_dir", type=Path, help="folder for the archive")
-    parser.add_argument("--build", type=int, default=1, help="delivery number N (default 1)")
-    args = parser.parse_args()
-    print(build(args.base, args.out_dir, args.build))
+    parser.add_argument("--release", choices=PARTS, required=True, help="version part to release, or none")
+    parser.add_argument("--message", required=True, help="release message")
+    args = parser.parse_args(argv)
+    try:
+        print(build(args.base, args.out_dir, args.release, args.message))
+    except ValueError as exc:
+        print(f"make_patch_archive: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 

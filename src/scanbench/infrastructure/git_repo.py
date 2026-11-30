@@ -5,6 +5,7 @@ from pathlib import Path
 from scanbench.domain.update_error import UpdateError
 from scanbench.domain.version import Version
 from scanbench.infrastructure.git_refs import GitRefs
+from scanbench.infrastructure.git_work_tree import GitWorkTree
 from scanbench.infrastructure.git_versions import GitVersions
 from scanbench.infrastructure.shell import Shell
 
@@ -22,6 +23,7 @@ class GitRepo:
         self._shell = shell
         self._versions = versions
         self.refs = GitRefs(shell)
+        self.work = GitWorkTree(shell)
 
     @property
     def root(self) -> Path:
@@ -64,9 +66,19 @@ class GitRepo:
         else:
             self._shell.run("git", "switch", "-c", branch, start)
 
-    def pull(self) -> None:
-        """Fast-forward the current branch to its upstream."""
-        self._shell.read("git", "pull", "--ff-only")
+    def fast_forward(self, branch: str) -> None:
+        """Switch to a branch and bring it to the state of ``origin``.
+
+        Args:
+            branch: Branch that exists on ``origin``.
+
+        Raises:
+            UpdateError: If the local branch has commits that ``origin`` lacks.
+        """
+        self.switch(branch, start=f"origin/{branch}")
+        if not self._shell.run("git", "merge", "--ff-only", "-q", f"origin/{branch}", check=False).ok:
+            raise UpdateError(f"local {branch} has commits that origin/{branch} lacks; "
+                              f"push or remove them first")
 
     def apply(self, patches: list[Path]) -> None:
         """Apply a patch series as commits; undo everything on failure.

@@ -40,46 +40,50 @@ In short: one pull request per published commit runs the required checks
 ## Patch delivery and `scanbench update`
 
 The assistant works in its own clone, commits with the author's GitHub
-noreply identity, runs `tools/check.sh`, and delivers `git format-patch`
-output as `scanbench-X.Y.Z-patch-N.tar.gz`, always based on the newest
-release; N counts the deliveries of one version (1, 2, …), so a corrected
-delivery has its own name. (Up to 0.2.4 the name had no N; the update of
-0.2.3 and older does not recognise N.) It never pushes.
-
-From 0.3.0 on the archive is built with `tools/make_patch_archive.py`
-(normal user, in the repository):
+noreply identity, runs `tools/check.sh` on Python 3.12, 3.13 and 3.14, and
+delivers one archive per branch, built on the current `develop` (feature) or
+`main` (hotfix). It never pushes. The archive is built with
+`tools/make_patch_archive.py` (normal user, in the repository, on the finished
+branch):
 
 ~~~bash
-python3 tools/make_patch_archive.py <commit of the previous delivery> <out dir> --build 1
+python3 tools/make_patch_archive.py develop ~/Downloads --release minor --message "<release message>"
 ~~~
 
-It writes the patches of `<base>..HEAD` and a file `BASE` with the version of
-the base commit. A cumulative delivery (for a user who skipped one) is the
-same command with an older base.
+It writes `scanbench-<kind>-<name>.tar.gz` with the patches
+`origin/<base>..HEAD` and `patch.info`:
 
-The maintainer turns delivered archives into releases with
-`scanbench update` (terminal) or the menu **scanbench > Update ...**. The
-steps per version are listed in the user documentation,
-[user guide, section 8.3](../user/README.md#83-maintainer-release-delivered-patches).
-Deliveries go through the hotfix path even for small additions; strictly by
-Semantic Versioning some of them are minor increments. This is a deliberate
-simplification for a single maintainer.
+| Key | Meaning |
+|---|---|
+| `branch` | `feature/<name>` or `hotfix/<name>`; must match the file name |
+| `base` | `develop` or `main` |
+| `base_tree` | tree of `origin/<base>` the patches were built on |
+| `tree` | tree after the patches; also marks an archive as applied before |
+| `release` | `patch`, `minor`, `major`, or `none` (merge only) |
+| `message` | release message |
+| `blob` (optional, repeatable) | `path before after`: blob hashes of one file, for archives without trees |
+
+`scanbench update` (`application/update_service.py`) follows the two steps of
+dev-conventions (chapter "Update command"; reference
+`reference/mediatools-apply-release.sh` of the bundle):
 
 | Design point | Implementation |
 |---|---|
-| order | archives are applied strictly in ascending version order; the list is printed first |
-| chain | `ArchiveFinder.base` reads `BASE`; `UpdateService._check_chain` requires every archive to follow its named base (the released version or the archive before it) and stops before any change otherwise; archives without `BASE` are not checked |
-| choice per version | highest delivery number N, then newest browser copy (`ArchiveFinder.newest_per_version`) |
-| corrected delivery | the SHA-256 of the applied archive is stored in the clone's git configuration (`scanbench.hotfix-X-Y-Z`); a local `hotfix/X.Y.Z` built from another archive is deleted and rebuilt, one already on `origin` stops the update |
-| tidy download folder | `ArchiveFinder.obsolete`: archives of released versions and older deliveries or copies go to the archive store at the start and the end of each run |
-| local gates | run in `<clone>/.venv`, created and refreshed by the update; the push afterwards skips the pre-push hook because the same commit was just checked |
-| resumable | each step checks the state first (version on `origin/main`, existing tag, open pull request, merged state) |
-| network | reading `git` and `gh` calls are retried 5 times, 10 s apart |
+| step 1 | `GitVersions.released_version(url)` (`git ls-remote`) against the active release; newer: `ReleaseInstaller.install` (`install.sh` of the clone); unreachable: skipped with a note |
+| order | `ArchiveFinder.pending`: newest copy per branch, oldest first by modification time; the run ends after the first archive that releases |
+| applied before | `GitWorkTree.has_tree_in_history("origin/<base>", tree)`: no question, no guard, moved |
+| guards | `fast_forward(base)`, `base_tree` and `blob` before; `tree` and `blob` after; an existing branch stops |
+| release | `ReleaseScript.run`: `tools/release.sh <part> -m <message> --yes`, or `--merge-only --yes`; `--resume` and `--abandon` are passed on |
+| tidy download folder | `ArchiveFinder.file_away`: used archives, older copies and installed 0.3 archives go to `<release dir>/releases`; an existing name is kept as `<name>.~N~` (like `mv --backup=numbered`) |
 | parallel runs | prevented by an exclusive lock on `~/.local/state/scanbench/update.lock` |
-| after the update | newest release installed into its own venv, link switched, archives moved to `<release dir>/releases` |
+| network | reading `git` calls are retried 5 times, 10 s apart |
 
-The patch delivery described here is the flow of 0.3 (`BASE`, hotfix per delivery). It is replaced by the
-two-step update of dev-conventions v23 (`patch.info`, `tools/release.sh`, `--resume`/`--abandon`) in a following change.
+Deviations from the reference script, on purpose: the update is part of the
+Python package (tested with real repositories in
+`tests/unit/test_update_service.py`) instead of a shell script; stale
+downloads are moved to the releases folder instead of deleted (owner's rule:
+move, never delete); without a clone step 1 names the `install.sh` command
+instead of installing with pip, because every release lives in its own venv.
 
 ## First publication: `scanbench publish`
 

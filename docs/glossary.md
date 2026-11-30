@@ -152,6 +152,10 @@ becomes public.
 **offscreen platform** -- Qt platform plugin that renders without a display;
 used for GUI tests. [pytest-qt troubleshooting](https://pytest-qt.readthedocs.io/en/latest/troubleshooting.html)
 
+**patch.info** -- key file in a patch archive: branch, base branch, tree
+hashes before and after, release part and message; `scanbench update` reads
+it ([release process](developer/release-process.md#patch-delivery-and-scanbench-update)).
+
 **PDFSETTINGS** -- Ghostscript presets `/screen` (72 dpi images), `/ebook`
 (150 dpi), `/printer` and `/prepress` (300 dpi).
 

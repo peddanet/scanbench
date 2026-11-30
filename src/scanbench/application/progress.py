@@ -7,7 +7,7 @@ class Progress:
     """Announce steps as numbered stages and collect CI runs for the summary.
 
     The output format matches ``tools/check.sh``: ``-- [n] title``. The
-    summary lists every CI run with event, purpose and URL, and is printed
+    summary lists every CI run (if any) with event, purpose and URL, and is printed
     on success and on failure, so the user always sees where things stand.
     """
 
@@ -58,12 +58,13 @@ class Progress:
         self.info(f"{label}: {purpose} -> {url}")
 
     def summary(self, outcome: str) -> None:
-        """Print the table of CI runs and the outcome.
+        """Print the table of CI runs (if any) and the outcome.
 
         Args:
             outcome: Final sentence, e.g. ``DONE: scanbench 0.2.0 installed``.
         """
-        self.header("CI runs")
-        for label, purpose, url in self.runs or [("-", "no CI run", "-")]:
-            self._out(f"   {label:<8} {purpose:<44} {url}")
+        if self.runs:
+            self.header("CI runs")
+            for label, purpose, url in self.runs:
+                self._out(f"   {label:<8} {purpose:<44} {url}")
         self.header(outcome)

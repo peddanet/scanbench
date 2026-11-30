@@ -1,4 +1,4 @@
-"""Versions known to git: release tags on the remote, version lines on refs."""
+"""Versions known to git: release tags of a repository, the checked-out version line."""
 
 import re
 
@@ -10,7 +10,7 @@ _VERSION_LINE = re.compile(r'^__version__ = "(\d+\.\d+\.\d+)"$', re.MULTILINE)
 
 
 class GitVersions:
-    """Read release tags and ``__version__`` lines of the clone."""
+    """Read release tags and the ``__version__`` line of the clone."""
 
     def __init__(self, shell: Shell) -> None:
         """Store the shell that runs in the clone.
@@ -20,13 +20,16 @@ class GitVersions:
         """
         self._shell = shell
 
-    def released_version(self) -> Version | None:
-        """Return the newest release tag on the remote.
+    def released_version(self, remote: str = "origin") -> Version | None:
+        """Return the newest release tag of a repository (``git ls-remote``, no clone needed).
+
+        Args:
+            remote: Remote name of the clone or a repository URL.
 
         Returns:
-            The newest ``vX.Y.Z`` on ``origin``, or None.
+            The newest ``vX.Y.Z``, or None if there is none.
         """
-        out = self._shell.read("git", "ls-remote", "--tags", "--refs", "origin", "v*").stdout
+        out = self._shell.read("git", "ls-remote", "--tags", "--refs", remote, "v*").stdout
         versions = []
         for line in out.splitlines():
             try:
@@ -49,16 +52,3 @@ class GitVersions:
         if match is None:
             raise UpdateError("no version line in src/scanbench/__init__.py")
         return Version.parse(match[1])
-
-    def version_on(self, ref: str) -> Version | None:
-        """Return the version line of ``__init__.py`` on another ref.
-
-        Args:
-            ref: Branch, tag or remote ref, e.g. ``origin/main``.
-
-        Returns:
-            The version, or None if the ref or the line does not exist.
-        """
-        shown = self._shell.run("git", "show", f"{ref}:src/scanbench/__init__.py", check=False)
-        match = _VERSION_LINE.search(shown.stdout) if shown.ok else None
-        return Version.parse(match[1]) if match else None

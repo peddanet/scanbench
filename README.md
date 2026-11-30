@@ -112,9 +112,9 @@ This page is the short version. Everything in detail:
 
 ## Updates
 
-`bash install.sh` again installs a newer release; an open window offers the
-switch. For the maintainer, `scanbench update` turns delivered patch archives
-into releases with all quality gates and CI runs
+`scanbench update` installs a newer release (or `bash install.sh` again); an
+open window offers the switch. For the maintainer, the same command then
+applies delivered patch archives and releases them with `tools/release.sh`
 ([user guide, section 8](docs/user/README.md#8-updating)).
 
 ## Contributing

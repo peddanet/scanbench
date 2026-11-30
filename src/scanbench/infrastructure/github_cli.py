@@ -32,7 +32,7 @@ whose pull request passed the required checks.
 
 
 class GitHubCli:
-    """Adapter for pull requests, CI runs and repository settings.
+    """Adapter for CI runs and repository settings (first publication).
 
     ``gh`` acts with the GitHub login of the user; no local privilege is
     involved. Reading calls are retried, writing calls are made idempotent by
@@ -48,67 +48,6 @@ class GitHubCli:
         """
         self._shell = shell
         self._sleep = sleep
-
-    def open_pr(self, base: str, head: str, title: str) -> str:
-        """Return the open pull request of ``head``, creating it if needed.
-
-        Args:
-            base: Target branch.
-            head: Source branch.
-            title: Title of a new pull request.
-
-        Returns:
-            URL of the pull request.
-        """
-        found = self._shell.read("gh", "pr", "list", "--head", head, "--base", base,
-                                 "--state", "open", "--json", "url").stdout
-        existing = json.loads(found or "[]")
-        if existing:
-            return str(existing[0]["url"])
-        created = self._shell.run("gh", "pr", "create", "--base", base, "--head", head,
-                                  "--title", title, "--body", f"{title} (scanbench update)")
-        return created.stdout.strip().splitlines()[-1]
-
-    def wait_checks(self, url: str) -> None:
-        """Wait until all checks of a pull request are finished and green.
-
-        GitHub needs some seconds to register the checks of a new pull
-        request; until then ``gh pr checks`` reports none, so this is retried.
-
-        Args:
-            url: Pull request URL.
-
-        Raises:
-            UpdateError: If a check fails or no check appears.
-        """
-        for _ in range(10):
-            self._sleep(15)
-            result = self._shell.run("gh", "pr", "checks", url, "--watch", "--interval",
-                                     "10", check=False)
-            if result.ok:
-                return
-            if "no checks" not in (result.stdout + result.stderr).lower():
-                raise UpdateError(f"CI failed for {url}")
-        raise UpdateError(f"no CI checks appeared for {url}")
-
-    def merge(self, url: str) -> None:
-        """Merge a pull request with a merge commit, unless already merged.
-
-        Args:
-            url: Pull request URL.
-        """
-        state = self._shell.read("gh", "pr", "view", url, "--json", "state",
-                                 "--jq", ".state").stdout.strip()
-        if state != "MERGED":
-            self._shell.run("gh", "pr", "merge", url, "--merge", "--delete-branch")
-
-    def update_branch(self, url: str) -> None:
-        """Bring the pull request branch up to date with its base (``strict``).
-
-        Args:
-            url: Pull request URL.
-        """
-        self._shell.run("gh", "pr", "update-branch", url, check=False)
 
     def wait_run(self, ref: str, event: str) -> str:
         """Wait for the newest workflow run of a ref and event to succeed.

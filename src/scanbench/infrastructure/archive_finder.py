@@ -1,15 +1,17 @@
-"""Find delivered patch archives in the download folder."""
+"""Find delivered patch archives in the download folder and read them."""
 
-import hashlib
+import shutil
 import tarfile
 from pathlib import Path
 
-from scanbench.domain.patch_archive import PatchArchive
+from scanbench.domain.patch_archive import LegacyArchive, PatchArchive
+from scanbench.domain.patch_info import PatchInfo
+from scanbench.domain.update_error import UpdateError
 from scanbench.domain.version import Version
 
 
 class ArchiveFinder:
-    """Select the archives an update has to apply."""
+    """Select, unpack and file away the archives of an update."""
 
     def __init__(self, folder: Path) -> None:
         """Store the folder to search.
@@ -19,94 +21,123 @@ class ArchiveFinder:
         """
         self._folder = folder
 
-    def all_archives(self) -> list[PatchArchive]:
-        """Return every delivered archive in the folder, with all copies.
+    def _files(self) -> list[Path]:
+        """Return the candidate files, oldest first.
 
         Returns:
-            Archives in name order.
+            Files named ``scanbench-*.tar.gz``, by modification time.
         """
-        candidates = sorted(self._folder.glob("scanbench-*-patch*.tar.gz")) \
-            if self._folder.is_dir() else []
-        return [a for a in map(PatchArchive.from_path, candidates) if a is not None]
+        if not self._folder.is_dir():
+            return []
+        found = [p for p in self._folder.glob("scanbench-*.tar.gz") if p.is_file()]
+        return sorted(found, key=lambda p: (p.stat().st_mtime, p.name))
 
-    def newest_per_version(self) -> dict[Version, PatchArchive]:
-        """Return one archive per version: highest delivery number, then newest copy.
+    def _archives(self) -> list[PatchArchive]:
+        """Return every archive of the current format, oldest first.
 
         Returns:
-            Mapping of version to archive.
+            All archives with all browser copies.
         """
-        best: dict[Version, PatchArchive] = {}
-        for archive in self.all_archives():
-            rank = (archive.build, archive.path.stat().st_mtime)
-            known = best.get(archive.version)
-            if known is None or rank >= (known.build, known.path.stat().st_mtime):
-                best[archive.version] = archive
-        return best
+        return [a for a in map(PatchArchive.from_path, self._files()) if a is not None]
 
-    def obsolete(self, released: Version | None, keep: list[PatchArchive]) -> list[PatchArchive]:
-        """Return the archives that are no longer needed.
+    def pending(self) -> list[PatchArchive]:
+        """Return the newest copy of every archive, oldest first.
 
-        These are archives of released versions and older deliveries or copies
-        of a version whose newest delivery is still pending.
+        Returns:
+            One archive per branch, in the order they are applied.
+        """
+        newest: dict[str, PatchArchive] = {}
+        for archive in self._archives():
+            newest[archive.branch] = archive      # oldest first: the last one is the newest
+        return sorted(newest.values(), key=lambda a: (a.path.stat().st_mtime, a.path.name))
+
+    def stale(self, installed: Version | None) -> list[Path]:
+        """Return downloads that are no longer needed.
+
+        These are older copies of a pending archive and versioned archives of
+        scanbench 0.3 and older whose version is installed already.
 
         Args:
-            released: Newest released version, or None.
-            keep: Archives still to be applied.
+            installed: Installed release, or None.
 
         Returns:
-            Archives to move out of the download folder.
+            Files to move into the releases folder.
         """
-        kept = {a.path for a in keep}
-        return [a for a in self.all_archives() if a.path not in kept and (
-            (released is not None and a.version <= released)
-            or a.version in {k.version for k in keep})]
+        keep = {a.path for a in self.pending()}
+        old = [a.path for a in self._archives() if a.path not in keep]
+        return old + [a.path for a in self._legacy() if installed is not None and a.version <= installed]
+
+    def refused(self, installed: Version | None) -> list[Path]:
+        """Return versioned archives of the old format for a release not installed yet.
+
+        Args:
+            installed: Installed release, or None.
+
+        Returns:
+            Files the update does not apply (old format).
+        """
+        return [a.path for a in self._legacy() if installed is None or a.version > installed]
+
+    def _legacy(self) -> list[LegacyArchive]:
+        """Return the versioned archives of scanbench 0.3 and older.
+
+        Returns:
+            Old archives, oldest first.
+        """
+        return [a for a in map(LegacyArchive.from_path, self._files()) if a is not None]
 
     @staticmethod
-    def base(archive: PatchArchive) -> Version | None:
-        """Return the version the archive was built on, from its ``BASE`` file.
-
-        Archives from 0.3.0 on contain ``<folder>/BASE`` with one version line;
-        older archives have none.
+    def unpack(archive: PatchArchive, target: Path) -> tuple[PatchInfo, list[Path]]:
+        """Unpack an archive and read its ``patch.info`` and patches.
 
         Args:
             archive: The archive.
+            target: Empty directory to unpack into.
 
         Returns:
-            The base version, or None if the archive does not name it.
+            The information and the patch files in order.
+
+        Raises:
+            UpdateError: If the archive is broken, has no ``patch.info`` or no patch,
+                or names another branch than its file name.
         """
         try:
             with tarfile.open(archive.path, "r:gz") as tar:
-                for member in tar.getmembers():
-                    if member.isfile() and Path(member.name).name == "BASE":
-                        stream = tar.extractfile(member)
-                        text = stream.read(64).decode().strip() if stream else ""
-                        return Version.parse(text)
-        except (OSError, tarfile.TarError, ValueError, UnicodeDecodeError):
-            return None
-        return None
+                tar.extractall(target, filter="data")
+        except (OSError, tarfile.TarError) as exc:
+            raise UpdateError(f"{archive.path.name} cannot be unpacked: {exc}") from exc
+        infos = sorted(target.rglob("patch.info"))
+        if not infos:
+            raise UpdateError(f"{archive.path.name} contains no patch.info")
+        info = PatchInfo.parse(infos[0].read_text(encoding="utf-8"))
+        if info.branch != archive.branch:
+            raise UpdateError(f"patch.info names {info.branch}, the archive {archive.branch}")
+        patches = sorted(infos[0].parent.glob("*.patch"))
+        if not patches:
+            raise UpdateError(f"{archive.path.name} contains no patch")
+        return info, patches
 
     @staticmethod
-    def digest(archive: PatchArchive) -> str:
-        """Return the SHA-256 of an archive (identifies one delivery).
+    def file_away(path: Path, store: Path, name: str | None = None) -> Path:
+        """Move a download into the releases folder; never overwrite, never delete.
+
+        An older file of the same name is kept as ``<name>.~N~`` (like
+        ``mv --backup=numbered``).
 
         Args:
-            archive: The archive.
+            path: The download.
+            store: The releases folder.
+            name: File name in the store; default the name of ``path``.
 
         Returns:
-            Hex digest.
+            The new location.
         """
-        return hashlib.sha256(archive.path.read_bytes()).hexdigest()
-
-    def pending(self, released: Version | None) -> list[PatchArchive]:
-        """Return the archives newer than the released version, ascending.
-
-        Every patch is based on the release before it, so the order matters.
-
-        Args:
-            released: Newest released version, or None if nothing is released.
-
-        Returns:
-            Archives to apply, oldest first.
-        """
-        found = self.newest_per_version()
-        return [found[v] for v in sorted(found) if released is None or v > released]
+        store.mkdir(parents=True, exist_ok=True)
+        target = store / (name or path.name)
+        if target.exists():
+            number = 1
+            while (store / f"{target.name}.~{number}~").exists():
+                number += 1
+            target.rename(store / f"{target.name}.~{number}~")
+        shutil.move(str(path), str(target))
+        return target
