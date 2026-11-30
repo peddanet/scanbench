@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-30
+
 ### Changed
 
 - `scanbench update` reports in units (dev-conventions v24, rule 12): the
