@@ -51,20 +51,32 @@ class UpdateDialog(QDialog):
         self.process.setProcessEnvironment(environment)
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.finished.connect(self._finished)
-        self._command = (program, args)
+        self.process.setProgram(program)
+        self.process.setArguments(args)
+        self._partial = b""
 
     def start(self) -> None:
         """Start the update process."""
-        program, args = self._command
-        self.log.appendPlainText(f"$ {program} {' '.join(args)}")
-        self.process.start(program, args)
+        self.log.appendPlainText(f"$ {self.process.program()} {' '.join(self.process.arguments())}")
+        self.process.start()
 
-    def _read(self) -> None:
-        """Append new output of the process and follow its steps."""
-        data = self.process.readAllStandardOutput().data()
-        text = bytes(data).decode("utf-8", errors="replace").rstrip("\n")
-        if not text:
+    def _read(self, final: bool = False) -> None:
+        """Append the new complete lines of the process and follow its steps.
+
+        Output arrives in chunks that may end inside a line (an unbuffered
+        ``print`` writes the text and the newline separately); the rest of
+        the last line waits for the next chunk.
+
+        Args:
+            final: The process ended; show the rest even without a newline.
+        """
+        data = self._partial + bytes(self.process.readAllStandardOutput().data())
+        complete, newline, self._partial = data.rpartition(b"\n")
+        if final and self._partial:
+            complete, newline, self._partial = data, b"\n", b""
+        if not newline:
             return
+        text = complete.decode("utf-8", errors="replace")
         self.log.appendPlainText(text)
         changed = sum(self.progress.feed(line) for line in text.splitlines())
         if changed:
@@ -78,7 +90,7 @@ class UpdateDialog(QDialog):
         Args:
             code: Exit status of the update; a crash is reported as non-zero too.
         """
-        self._read()
+        self._read(final=True)
         self.buttons.setEnabled(True)
         if code == 0:
             self.meter.setValue(100)

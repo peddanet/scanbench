@@ -60,6 +60,9 @@ All notable changes are documented here. The format follows
 
 ### Fixed
 
+- Update dialog: a line of the update output that arrived in two pieces was
+  shown as two lines (an unbuffered `print` writes text and newline
+  separately); the dialog now waits for the end of the line.
 - The menu entry no longer sets `SCANBENCH_HOME`: started from the menu,
   scanbench kept settings and logs below `~/.local/share/scanbench` instead
   of the XDG folders used when started in a terminal.
